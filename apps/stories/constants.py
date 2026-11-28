@@ -1,0 +1,112 @@
+DEFAULT_PREVIEW_TITLE = "Towncrier — Living Digital Archive of Real History"
+DEFAULT_PREVIEW_DESCRIPTION = (
+    "Real events, people and places turned into stories you step inside. "
+    "Less reading. More feeling. Starting in Nigeria, heading everywhere."
+)
+DEFAULT_PREVIEW_IMAGE_PATH = "/og-preview.jpg"
+
+_GROUNDNUT_PYRAMIDS = {
+    "title": "The Groundnut Pyramids of Kano — Towncrier",
+    "description": "When towering pyramids of 100,000+ sacks of groundnuts rose like monuments across Northern Nigeria.",
+    "image": "/images/stories/kano-groundnut-pyramids.jpg",
+}
+
+STATIC_STORY_META = {
+    "night-nigeria-became-independent": {
+        "title": "The Night Nigeria Became Independent (1960) — Towncrier",
+        "description": (
+            "Step inside Lagos Racecourse at midnight on October 1, 1960 "
+            "as the green-white-green flag rose for the first time."
+        ),
+        "image": "/images/independence/lagos-celebrates-1960.jpg",
+    },
+    "festac-77": {
+        "title": "FESTAC ’77: When the Black World Came Home to Lagos — Towncrier",
+        "description": (
+            "For 29 days in 1977, 16,000 artists from 59 nations turned Lagos "
+            "into the capital of the Black and African world."
+        ),
+        "image": "/images/festac/festac-durbar-hero.jpg",
+    },
+    "aba-womens-war": {
+        "title": "The Aba Women’s War of 1929 — Towncrier",
+        "description": (
+            "How tens of thousands of Igbo, Ibibio, and Opobo women organized "
+            "one of the fiercest anti-colonial uprisings in African history."
+        ),
+        "image": "/images/aba/aba-women-procession.jpg",
+    },
+    "how-nollywood-began": {
+        "title": "How Nollywood Began with a Stack of Blank VHS Tapes (1992) — Towncrier",
+        "description": (
+            "The true story of Living in Bondage, Okechukwu Ogunjiofor, "
+            "and the birth of a global film revolution in Lagos."
+        ),
+        "image": "/images/nollywood/living-in-bondage-vhs.jpg",
+    },
+    "story-of-lagos": {
+        "title": "The Story of Lagos: From Lagoon Island to Megacity — Towncrier",
+        "description": (
+            "Five centuries of Eko — from Awori fishermen and Oba’s palaces "
+            "to bridges, yellow danfos, and 20 million dreamers."
+        ),
+        "image": "/images/lagos/lagos-danfo-bus.jpg",
+    },
+    "mansa-musa-pilgrimage": {
+        "title": "Mansa Musa’s 1324 Pilgrimage of Gold — Towncrier",
+        "description": (
+            "How the Emperor of Mali crossed the Sahara with 60,000 people "
+            "and enough gold to shake the Mediterranean economy for a decade."
+        ),
+        "image": "/images/stories/mansa-caravan.jpg",
+    },
+    "dancing-plague-1518": {
+        "title": "The Dancing Plague of 1518 — Towncrier",
+        "description": "In July 1518, hundreds of citizens in Strasbourg began dancing uncontrollably in the streets for weeks.",
+        "image": "/images/stories/dancing-plague-1518.jpg",
+    },
+    "great-emu-war": {
+        "title": "The Great Emu War of 1932 — Towncrier",
+        "description": (
+            "When Australia deployed Royal Australian Artillery soldiers armed with "
+            "Lewis machine guns against 20,000 flightless birds—and lost."
+        ),
+        "image": "/images/stories/emu-desert-flock.jpg",
+    },
+    "groundnut-pyramids": _GROUNDNUT_PYRAMIDS,
+    "kano-groundnut-pyramids": _GROUNDNUT_PYRAMIDS,
+    "nigeria-switched-right-1972": {
+        "title": "The Morning Nigeria Switched to the Right Side of the Road (1972) — Towncrier",
+        "description": (
+            "At 6:00 AM on April 2, 1972, an entire nation moved every steering wheel, "
+            "bus stop, and highway lane from left to right."
+        ),
+        "image": "/images/stories/keep-right-poster.jpg",
+    },
+}
+
+SITEMAP_LASTMOD = "2025-05-01"
+
+SITEMAP_STATIC_ROUTES = [
+    {"path": "/", "changefreq": "daily", "priority": "1.0"},
+    {"path": "/studio", "changefreq": "weekly", "priority": "0.9"},
+    {"path": "/request", "changefreq": "weekly", "priority": "0.8"},
+    {"path": "/support", "changefreq": "monthly", "priority": "0.8"},
+    {"path": "/brand", "changefreq": "monthly", "priority": "0.7"},
+    {"path": "/privacy", "changefreq": "monthly", "priority": "0.5"},
+    {"path": "/terms", "changefreq": "monthly", "priority": "0.5"},
+    {"path": "/refund-policy", "changefreq": "monthly", "priority": "0.5"},
+]
+
+SITEMAP_DEFAULT_STORY_SLUGS = [
+    "night-nigeria-became-independent",
+    "festac-77",
+    "aba-womens-war",
+    "how-nollywood-began",
+    "story-of-lagos",
+    "mansa-musa-pilgrimage",
+    "dancing-plague-1518",
+    "great-emu-war",
+    "kano-groundnut-pyramids",
+    "nigeria-switched-right-1972",
+]

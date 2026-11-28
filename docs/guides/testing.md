@@ -20,6 +20,8 @@ Tests live in `apps/<domain>/tests/`, one module per layer:
 | `test_services.py` | business rules and side effects | call the service, assert state and raised errors |
 | `test_views.py` | the HTTP contract: status, body, auth | `api_client` against literal URLs |
 
+Integrations have their own tests in `integrations/tests/test_<provider>.py`.
+
 Views are tested through HTTP with literal paths (`/api/me/`) because the URL is part of the contract with the frontend. Business rules are tested at the service level, not through views.
 
 ## Conventions
@@ -29,6 +31,7 @@ Views are tested through HTTP with literal paths (`/api/me/`) because the URL is
 - One behaviour per test; use `pytest.mark.parametrize` for variations.
 - Use `@pytest.mark.django_db` only on tests that touch the database.
 - Mock at the boundary only: integrations (outbound HTTP) and the JWKS client. Never mock our own services or selectors.
+- Integration tests use `mock_http` to assert the exact request sent. Service and view tests replace integration functions with `monkeypatch.setattr(<provider module>, "<function>", fake)`.
 
 ## Fixtures (`conftest.py`)
 
@@ -38,6 +41,9 @@ Views are tested through HTTP with literal paths (`/api/me/`) because the URL is
 | `make_token(**claims)` | a signed Neon Auth-style JWT; override any claim, or `key=` to forge a signature |
 | `authenticated_client` | `api_client` already sending a valid Bearer token |
 | `neon_auth` (autouse) | JWKS replaced by a local key, so no test calls Neon Auth |
+| `integration_settings` (autouse) | fake provider keys and `SITE_URL=https://site.test` |
+| `block_outbound_http` (autouse) | any real outbound HTTP request fails the test |
+| `mock_http(handler)` | routes outbound HTTP to `handler(request) -> httpx.Response`; returns the recorded requests |
 
 Add a fixture to `conftest.py` only when two or more apps need it; otherwise keep it in that app's `tests/conftest.py`.
 

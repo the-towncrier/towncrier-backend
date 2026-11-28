@@ -78,6 +78,14 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 NEON_AUTH_URL = env("NEON_AUTH_URL")
 NEON_AUTH_JWKS_URL = env("NEON_AUTH_JWKS_URL")
 
+SITE_URL = env("SITE_URL", default="http://localhost:3000").rstrip("/")
+
+GEMINI_API_KEY = env("GEMINI_API_KEY", default="")
+GROQ_API_KEY = env("GROQ_API_KEY", default="")
+UNSPLASH_ACCESS_KEY = env("UNSPLASH_ACCESS_KEY", default="")
+RESEND_API_KEY = env("RESEND_API_KEY", default="")
+PAYSTACK_SECRET_KEY = env("PAYSTACK_SECRET_KEY", default="")
+
 REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_AUTHENTICATION_CLASSES": ["apps.core.authentication.NeonJWTAuthentication"],
@@ -102,4 +110,5 @@ LOGGING = {
     "disable_existing_loggers": False,
     "handlers": {"console": {"class": "logging.StreamHandler"}},
     "root": {"handlers": ["console"], "level": env("LOG_LEVEL", default="INFO")},
+    "loggers": {"httpx": {"level": "WARNING"}, "httpcore": {"level": "WARNING"}},
 }

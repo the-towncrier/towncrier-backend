@@ -40,4 +40,4 @@ class StoryNotFoundError(ApplicationError):
 
 Raise them from services or selectors: `raise StoryNotFoundError(details={"slug": slug})`. Views do not catch them.
 
-External provider failures are raised by integrations as `IntegrationError` (status 502) once the first integration exists.
+External provider failures are raised by integrations as `IntegrationError` (status 502, code `integration_error`, `upstream_status` attribute for services that branch on it). A missing provider key raises `IntegrationNotConfiguredError` (500, `integration_not_configured`). Services decide whether to retry, fall back or let the error reach the client.

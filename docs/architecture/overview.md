@@ -36,4 +36,4 @@ Each Neon branch has its own users and auth URLs, so env vars differ per environ
 
 ## Current state
 
-The frontend still talks to Supabase directly for most features. Moving that work here is tracked in [../port/status.md](../port/status.md).
+All former Vercel functions (AI, images, email, inbound email, refunds, previews, sitemap) are served by this backend; the frontend calls them through `VITE_API_BASE_URL`. Database access still goes from the frontend to Supabase directly. Progress is tracked in [../port/status.md](../port/status.md).

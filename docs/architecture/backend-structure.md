@@ -11,9 +11,13 @@ apps/
   accounts/        user profiles, admins, referrals, /api/me
   subscribers/     newsletter subscribers
   payments/        story requests, donations, refunds
-  stories/         user stories
-  messaging/       inbox, outbox, email
-integrations/      outbound HTTP clients, one module per provider (created with the first one)
+  stories/         user stories, AI story generation, image search, social previews, sitemap
+  messaging/       inbox, outbox, sending email, inbound email webhook
+integrations/      outbound HTTP clients, one module per provider
+  http.py          the only place that performs HTTP (timeouts, error translation, test seam)
+  exceptions.py    IntegrationError (502), IntegrationNotConfiguredError (500)
+  <provider>.py    gemini, groq, unsplash, resend, paystack
+  tests/
 conftest.py        project-wide pytest fixtures
 docs/              this documentation
 ```
@@ -33,6 +37,9 @@ apps/<domain>/
   views.py          HTTP only
   urls.py
   exceptions.py     domain errors (subclass ApplicationError)
+  constants.py      fixed data and enums shared by several layers
+  prompts.py        AI prompt text (stories)
+  templates/<app>/  HTML/XML for non-JSON responses
   admin.py
   migrations/
   tests/
@@ -51,7 +58,7 @@ apps/<domain>/
 | **services** | Business logic and writes: keyword-only, typed functions named `<verb>_<noun>` (`create_subscriber`, `refund_donation`); `transaction.atomic` around multi-row writes; raise domain exceptions | Touch `request`, serializers or `Response` |
 | **serializers** | `<Name>InputSerializer` validates request data; `<Name>OutputSerializer` shapes responses | Save models, contain business rules (`create`/`update` are not used) |
 | **views** | One `APIView` per endpoint: authenticate, check permissions, validate input, call one service or selector, serialize output | Query the ORM directly, contain logic, call integrations |
-| **integrations** | One client per external provider (`integrations/gemini.py`, …), explicit timeouts, translate failures into `IntegrationError` | Know about Django models or requests |
+| **integrations** | One module per external provider, plain keyword-only functions; call `integrations.http.request` with an explicit timeout; read their own settings; raise `IntegrationError` (with `upstream_status`) or `IntegrationNotConfiguredError` | Know about Django models, requests or business rules (retries and fallbacks are service logic) |
 | **exceptions** | Domain errors subclass `apps.core.exceptions.ApplicationError` with `status_code`, `default_code`, `default_message` | Return responses |
 
 Dependency direction: `views → services/selectors → models, integrations`. Nothing points back up.
@@ -70,7 +77,9 @@ class SubscriberListView(APIView):
         return Response(SubscriberOutputSerializer(subscriber).data, status=status.HTTP_201_CREATED)
 ```
 
-Every view sets `permission_classes` explicitly and documents itself with `@extend_schema`.
+Every view sets `permission_classes` explicitly and documents itself with `@extend_schema`. Views import the service module (`from apps.<domain> import services`) and call `services.<function>`.
+
+Non-JSON responses for crawlers (HTML previews, XML sitemap) are Django `View`s that validate input with a serializer, call a service and `render` a template from `templates/<app>/`.
 
 ## Models
 
@@ -82,6 +91,8 @@ Every view sets `permission_classes` explicitly and documents itself with `@exte
 
 - Each app has `urls.py` with `app_name`, included under `/api/` in `config/urls.py`.
 - Paths are lowercase, plural nouns, kebab-case, trailing slash: `/api/story-requests/`, `/api/story-requests/<uuid:pk>/`.
+- One endpoint per operation; no `action` flags that switch behaviour (exception: ported `billing-actions`, whose actions share one form).
+- JSON keys in requests and responses are snake_case. AI-generated content is passed through untouched.
 
 ## Naming
 

@@ -13,6 +13,12 @@ Read in `config/settings.py` via django-environ. Locally they come from `.env` (
 | `DB_CONN_MAX_AGE` | no | `0` | Persistent connection lifetime in seconds. |
 | `NEON_AUTH_URL` | yes | | Neon Auth base URL for the branch (`…/neondb/auth`). |
 | `NEON_AUTH_JWKS_URL` | yes | | `{NEON_AUTH_URL}/.well-known/jwks.json`. |
+| `SITE_URL` | no | `http://localhost:3000` | Public frontend origin used in social previews and the sitemap. |
+| `GEMINI_API_KEY` | for AI | empty | Gemini. Secret. |
+| `GROQ_API_KEY` | no | empty | Groq fallback for Gemini; skipped when empty. Secret. |
+| `UNSPLASH_ACCESS_KEY` | for images | empty | Unsplash photo search. Secret. |
+| `RESEND_API_KEY` | for email | empty | Sending and fetching inbound email. Secret. |
+| `PAYSTACK_SECRET_KEY` | no | empty | Live refunds; when empty, billing actions are recorded only. Secret. |
 | `LOG_LEVEL` | no | `INFO` | Root log level. |
 | `PORT` | no | `8000` | Port gunicorn binds to (set by Cloud Run). |
 | `GUNICORN_WORKERS` / `GUNICORN_THREADS` / `GUNICORN_TIMEOUT` | no | `1` / `8` / `90` | Gunicorn tuning (`gunicorn.conf.py`). |

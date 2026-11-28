@@ -1,12 +1,14 @@
 import time
 from types import SimpleNamespace
 
+import httpx
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from rest_framework.test import APIClient
 
 from apps.core import authentication
+from integrations import http
 
 NEON_AUTH_URL = "https://ep-test.neonauth.example.aws.neon.tech/neondb/auth"
 NEON_AUTH_ISSUER = "https://ep-test.neonauth.example.aws.neon.tech"
@@ -25,6 +27,41 @@ def django_db_modify_db_settings():
 @pytest.fixture
 def api_client():
     return APIClient()
+
+
+@pytest.fixture(autouse=True)
+def integration_settings(settings):
+    settings.SITE_URL = "https://site.test"
+    settings.GEMINI_API_KEY = "test-gemini-key"
+    settings.GROQ_API_KEY = "test-groq-key"
+    settings.UNSPLASH_ACCESS_KEY = "test-unsplash-key"
+    settings.RESEND_API_KEY = "test-resend-key"
+    settings.PAYSTACK_SECRET_KEY = ""
+
+
+@pytest.fixture(autouse=True)
+def block_outbound_http(monkeypatch):
+    def refuse(request):
+        raise RuntimeError(f"Unexpected outbound HTTP request: {request.method} {request.url.host}")
+
+    monkeypatch.setattr(http, "get_transport", lambda: httpx.MockTransport(refuse))
+
+
+@pytest.fixture
+def mock_http(monkeypatch):
+    """Route outbound HTTP to `handler(request) -> httpx.Response`; returns the list of requests made."""
+
+    def install(handler):
+        requests = []
+
+        def record(request):
+            requests.append(request)
+            return handler(request)
+
+        monkeypatch.setattr(http, "get_transport", lambda: httpx.MockTransport(record))
+        return requests
+
+    return install
 
 
 @pytest.fixture(autouse=True)
