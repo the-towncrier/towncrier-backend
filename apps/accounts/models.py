@@ -1,21 +1,18 @@
-"""Ported 1:1 from the Supabase schema (supabase_schema.sql). Table and column names are unchanged."""
-
-import uuid
-
 from django.db import models
 from django.utils import timezone
 
+from apps.core.models import BaseModel
 
-class Admin(models.Model):
-    # Ported as-is: the frontend compares an unsalted sha256 of the password against password_hash.
-    ROLE_CHOICES = [("super_admin", "Super admin"), ("admin", "Admin")]
 
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+class Admin(BaseModel):
+    class Role(models.TextChoices):
+        SUPER_ADMIN = "super_admin", "Super admin"
+        ADMIN = "admin", "Admin"
+
     email = models.TextField(unique=True)
     password_hash = models.TextField()
     name = models.TextField(null=True, blank=True, default="Admin")
-    role = models.TextField(choices=ROLE_CHOICES, default="admin")
-    created_at = models.DateTimeField(default=timezone.now)
+    role = models.TextField(choices=Role.choices, default=Role.ADMIN)
 
     class Meta:
         db_table = "admins"
@@ -27,9 +24,7 @@ class Admin(models.Model):
         return self.email
 
 
-class UserProfile(models.Model):
-    # id is the auth provider's user id (Supabase auth.users before, Neon Auth next). No DB foreign key:
-    # the auth tables live in a schema Django doesn't manage.
+class UserProfile(BaseModel):
     id = models.UUIDField(primary_key=True)
     email = models.TextField()
     name = models.TextField(default="Storyteller")
@@ -39,7 +34,6 @@ class UserProfile(models.Model):
     referred_by = models.TextField(null=True, blank=True)
     status = models.TextField(default="active")
     last_active_at = models.DateTimeField(default=timezone.now)
-    created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
@@ -49,15 +43,13 @@ class UserProfile(models.Model):
         return self.email
 
 
-class Referral(models.Model):
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+class Referral(BaseModel):
     referrer_code = models.TextField()
     referrer_user_id = models.TextField(null=True, blank=True)
     referrer_email = models.TextField(null=True, blank=True)
     referred_email = models.TextField()
     tokens_awarded = models.IntegerField(default=1)
     status = models.TextField(default="completed")
-    created_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
         db_table = "referrals"

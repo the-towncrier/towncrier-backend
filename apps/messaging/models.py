@@ -1,30 +1,29 @@
-"""Ported 1:1 from the Supabase schema (supabase_schema.sql). Table and column names are unchanged."""
-
-import uuid
-
 from django.db import models
-from django.utils import timezone
+
+from apps.core.models import BaseModel
 
 
-class InboxMessage(models.Model):
-    TYPE_CHOICES = [
-        ("email_reply", "Email reply"),
-        ("direct_message", "Direct message"),
-        ("story_feedback", "Story feedback"),
-    ]
-    STATUS_CHOICES = [("unread", "Unread"), ("read", "Read"), ("replied", "Replied"), ("archived", "Archived")]
+class InboxMessage(BaseModel):
+    class MessageType(models.TextChoices):
+        EMAIL_REPLY = "email_reply", "Email reply"
+        DIRECT_MESSAGE = "direct_message", "Direct message"
+        STORY_FEEDBACK = "story_feedback", "Story feedback"
 
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    class Status(models.TextChoices):
+        UNREAD = "unread", "Unread"
+        READ = "read", "Read"
+        REPLIED = "replied", "Replied"
+        ARCHIVED = "archived", "Archived"
+
     sender_name = models.TextField(default="Reader")
     sender_email = models.TextField()
     subject = models.TextField(default="(no subject)")
     content = models.TextField()
-    message_type = models.TextField(choices=TYPE_CHOICES, default="direct_message")
+    message_type = models.TextField(choices=MessageType.choices, default=MessageType.DIRECT_MESSAGE)
     source_context = models.TextField(null=True, blank=True)
-    status = models.TextField(choices=STATUS_CHOICES, default="unread")
+    status = models.TextField(choices=Status.choices, default=Status.UNREAD)
     starred = models.BooleanField(default=False)
     replies = models.JSONField(default=list)
-    created_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
         db_table = "inbox_messages"
@@ -47,10 +46,12 @@ class InboxMessage(models.Model):
         return f"{self.sender_email}: {self.subject}"
 
 
-class OutboxEmail(models.Model):
-    STATUS_CHOICES = [("sent", "Sent"), ("failed", "Failed"), ("delivered", "Delivered")]
+class OutboxEmail(BaseModel):
+    class Status(models.TextChoices):
+        SENT = "sent", "Sent"
+        FAILED = "failed", "Failed"
+        DELIVERED = "delivered", "Delivered"
 
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     recipient_email = models.TextField()
     recipient_name = models.TextField(null=True, blank=True)
     admin_name = models.TextField(null=True, blank=True)
@@ -58,10 +59,9 @@ class OutboxEmail(models.Model):
     template_id = models.TextField()
     template_name = models.TextField(null=True, blank=True)
     category = models.TextField(null=True, blank=True, default="general")
-    status = models.TextField(choices=STATUS_CHOICES, default="sent")
+    status = models.TextField(choices=Status.choices, default=Status.SENT)
     resend_id = models.TextField(null=True, blank=True)
     body_preview = models.TextField(null=True, blank=True)
-    created_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
         db_table = "outbox_emails"

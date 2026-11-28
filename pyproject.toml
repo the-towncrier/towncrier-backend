@@ -24,6 +24,7 @@ dev = [
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "config.settings"
 python_files = ["test_*.py"]
+addopts = "--reuse-db"
 
 [tool.ruff]
 line-length = 120
@@ -31,6 +32,9 @@ target-version = "py313"
 extend-exclude = ["**/migrations/*"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "DJ"]
-# Nullable text columns are kept to match the ported schema (the frontend sends nulls).
-ignore = ["DJ001"]
+select = ["E", "F", "I", "B", "UP", "DJ", "PT", "SIM", "RUF", "C4", "N", "PIE", "RET", "T20"]
+# DJ001: the ported schema keeps nullable text columns. RUF012: Django Meta and DRF class attributes are lists by convention.
+ignore = ["DJ001", "RUF012"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["apps", "config"]

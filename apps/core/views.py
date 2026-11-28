@@ -1,15 +1,15 @@
-from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import IsAuthenticated
+from drf_spectacular.utils import extend_schema
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.core.serializers import HealthOutputSerializer
 
 
-@api_view(["GET"])
-def health(request):
-    return Response({"status": "ok"})
+class HealthView(APIView):
+    authentication_classes = ()
+    permission_classes = (AllowAny,)
 
-
-@api_view(["GET"])
-@permission_classes([IsAuthenticated])
-def me(request):
-    claims = request.user.claims
-    return Response({"id": request.user.id, "email": request.user.email, "name": claims.get("name")})
+    @extend_schema(responses=HealthOutputSerializer)
+    def get(self, request):
+        return Response(HealthOutputSerializer({"status": "ok"}).data)

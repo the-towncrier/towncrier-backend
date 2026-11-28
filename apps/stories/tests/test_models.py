@@ -1,0 +1,37 @@
+import uuid
+
+import pytest
+
+from apps.stories.models import UserStory, default_slug
+
+
+def test_default_slug_replaces_non_alphanumerics_and_appends_id_prefix():
+    story_id = uuid.UUID("12345678-aaaa-bbbb-cccc-1234567890ab")
+
+    assert default_slug("Fela & the Shrine!", story_id) == "fela---the-shrine--12345678"
+
+
+@pytest.mark.django_db
+def test_save_generates_slug_when_missing():
+    story = UserStory.objects.create(author_id=uuid.uuid4(), title="Lagos 1977", prompt="p")
+
+    assert story.slug == f"lagos-1977-{str(story.id)[:8]}"
+
+
+@pytest.mark.django_db
+def test_save_keeps_explicit_slug():
+    story = UserStory.objects.create(author_id=uuid.uuid4(), title="Lagos 1977", prompt="p", slug="custom")
+
+    assert story.slug == "custom"
+
+
+@pytest.mark.django_db
+def test_save_refreshes_updated_at():
+    story = UserStory.objects.create(author_id=uuid.uuid4(), title="Lagos 1977", prompt="p")
+    first_updated_at = story.updated_at
+
+    story.title = "Lagos 1978"
+    story.save(update_fields=["title"])
+    story.refresh_from_db()
+
+    assert story.updated_at > first_updated_at

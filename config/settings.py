@@ -1,5 +1,3 @@
-"""Django settings for towncrier-backend. All environment-specific values come from env vars (see .env.example)."""
-
 from pathlib import Path
 
 import environ
@@ -13,6 +11,7 @@ SECRET_KEY = env("DJANGO_SECRET_KEY")
 DEBUG = env.bool("DJANGO_DEBUG", default=False)
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 CSRF_TRUSTED_ORIGINS = env.list("DJANGO_CSRF_TRUSTED_ORIGINS", default=[])
+CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=["http://localhost:3000"])
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -61,12 +60,10 @@ TEMPLATES = [
     },
 ]
 
-# DATABASE_URL is the Neon branch to use (staging locally); use the pooled connection string.
 DATABASES = {"default": env.db("DATABASE_URL")}
 DATABASES["default"]["CONN_MAX_AGE"] = env.int("DB_CONN_MAX_AGE", default=0)
-if DATABASES["default"]["ENGINE"].endswith("postgresql"):
-    # Neon's pooler (PgBouncer, transaction mode) does not support server-side cursors.
-    DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
+# Neon's pooler runs PgBouncer in transaction mode, which does not support server-side cursors.
+DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
@@ -81,12 +78,11 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 NEON_AUTH_URL = env("NEON_AUTH_URL")
 NEON_AUTH_JWKS_URL = env("NEON_AUTH_JWKS_URL")
 
-CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=["http://localhost:3000"])
-
 REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_AUTHENTICATION_CLASSES": ["apps.core.authentication.NeonJWTAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.AllowAny"],
+    "EXCEPTION_HANDLER": "apps.core.exceptions.exception_handler",
     "UNAUTHENTICATED_USER": None,
 }
 
