@@ -131,3 +131,91 @@ def test_sitemap_renders_xml(client):
     assert response["Cache-Control"] == "public, s-maxage=3600, stale-while-revalidate=86400"
     assert xml.startswith('<?xml version="1.0" encoding="UTF-8"?>')
     assert "<loc>https://site.test/story/festac-77</loc>" in xml
+
+
+def story_payload(**overrides):
+    return {
+        "author_id": str(uuid.uuid4()),
+        "title": "Zuma Rock",
+        "prompt": "A giant face in the stone",
+        "author_name": "Ada",
+        "author_avatar": None,
+        "cover_image": "/images/zuma.jpg",
+        "is_published": False,
+        "is_archived": False,
+        "content": {"story": {"title": "Zuma Rock", "status": "draft"}, "script": None},
+        **overrides,
+    }
+
+
+@pytest.mark.django_db
+def test_save_user_story_creates_then_updates_by_slug(api_client):
+    created = api_client.put("/api/user-stories/zuma-rock/", story_payload(), format="json")
+    updated = api_client.put("/api/user-stories/zuma-rock/", story_payload(title="Zuma"), format="json")
+
+    assert created.status_code == 200
+    assert updated.json()["title"] == "Zuma"
+    assert UserStory.objects.get().slug == "zuma-rock"
+
+
+@pytest.mark.django_db
+def test_save_user_story_without_author_fails_like_before(api_client):
+    response = api_client.put("/api/user-stories/editorial/", story_payload(author_id=None), format="json")
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "story_author_required"
+    assert not UserStory.objects.exists()
+
+
+@pytest.mark.django_db
+def test_list_user_stories_newest_update_first_and_by_author(api_client):
+    author_id = uuid.uuid4()
+    UserStory.objects.create(author_id=author_id, title="Mine", prompt="p", slug="mine")
+    UserStory.objects.create(author_id=uuid.uuid4(), title="Theirs", prompt="p", slug="theirs")
+
+    everything = api_client.get("/api/user-stories/").json()
+    mine = api_client.get("/api/user-stories/", {"author_id": str(author_id)}).json()
+
+    assert [row["slug"] for row in everything] == ["theirs", "mine"]
+    assert [row["slug"] for row in mine] == ["mine"]
+
+
+@pytest.mark.django_db
+def test_get_user_story_by_slug(api_client):
+    UserStory.objects.create(author_id=uuid.uuid4(), title="Zuma", prompt="p", slug="zuma")
+
+    assert api_client.get("/api/user-stories/zuma/").json()["title"] == "Zuma"
+    assert api_client.get("/api/user-stories/missing/").status_code == 404
+
+
+@pytest.mark.django_db
+def test_set_user_story_status_updates_flag_and_content(api_client):
+    UserStory.objects.create(
+        author_id=uuid.uuid4(), title="Zuma", prompt="p", slug="zuma", content={"story": {"status": "draft"}}
+    )
+
+    response = api_client.patch("/api/user-stories/zuma/", {"status": "published"}, format="json")
+
+    assert response.status_code == 200
+    assert response.json()["is_published"] is True
+    assert response.json()["content"]["story"]["status"] == "published"
+
+
+@pytest.mark.django_db
+def test_unpublishing_marks_the_story_in_research(api_client):
+    UserStory.objects.create(
+        author_id=uuid.uuid4(), title="Z", prompt="p", slug="z", is_published=True, content={"story": {}}
+    )
+
+    response = api_client.patch("/api/user-stories/z/", {"status": "draft"}, format="json")
+
+    assert response.json()["is_published"] is False
+    assert response.json()["content"]["story"]["status"] == "in-research"
+
+
+@pytest.mark.django_db
+def test_delete_user_story(api_client):
+    UserStory.objects.create(author_id=uuid.uuid4(), title="Z", prompt="p", slug="z")
+
+    assert api_client.delete("/api/user-stories/z/").status_code == 204
+    assert not UserStory.objects.exists()

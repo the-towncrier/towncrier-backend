@@ -1,7 +1,8 @@
 import logging
 import re
 
-from apps.messaging.models import InboxMessage
+from apps.messaging import selectors
+from apps.messaging.models import InboxMessage, OutboxEmail
 from integrations import resend
 from integrations.exceptions import IntegrationError, IntegrationNotConfiguredError
 
@@ -23,6 +24,38 @@ HTML_ENTITIES = [
     (re.compile(r"&gt;?", re.IGNORECASE), ">"),
 ]
 PLACEHOLDER_WORDS = [re.compile(r"\bundefine[d]?\b", re.IGNORECASE), re.compile(r"\bnull\b", re.IGNORECASE)]
+
+
+def create_inbox_message(**fields) -> InboxMessage:
+    return InboxMessage.objects.create(**fields)
+
+
+def update_inbox_message(*, message_id, **fields) -> InboxMessage:
+    message = selectors.get_inbox_message(message_id=message_id)
+    for name, value in fields.items():
+        setattr(message, name, value)
+    message.save(update_fields=list(fields))
+    return message
+
+
+def delete_inbox_message(*, message_id) -> None:
+    selectors.get_inbox_message(message_id=message_id).delete()
+
+
+def delete_all_inbox_messages() -> None:
+    InboxMessage.objects.all().delete()
+
+
+def record_outbox_email(**fields) -> OutboxEmail:
+    return OutboxEmail.objects.create(**fields)
+
+
+def delete_outbox_email(*, email_id) -> None:
+    selectors.get_outbox_email(email_id=email_id).delete()
+
+
+def delete_all_outbox_emails() -> None:
+    OutboxEmail.objects.all().delete()
 
 
 def send_email(

@@ -92,12 +92,21 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.AllowAny"],
     "EXCEPTION_HANDLER": "apps.core.exceptions.exception_handler",
     "UNAUTHENTICATED_USER": None,
+    "COERCE_DECIMAL_TO_STRING": False,
 }
 
 SPECTACULAR_SETTINGS = {
     "TITLE": "Towncrier API",
     "VERSION": "0.1.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    "ENUM_NAME_OVERRIDES": {
+        "SubscriberStatusEnum": "apps.subscribers.models.NewsletterSubscriber.Status",
+        "StoryRequestStatusEnum": "apps.payments.models.StoryRequest.Status",
+        "DonationStatusEnum": "apps.payments.models.Donation.Status",
+        "InboxMessageStatusEnum": "apps.messaging.models.InboxMessage.Status",
+        "OutboxEmailStatusEnum": "apps.messaging.models.OutboxEmail.Status",
+        "UserStoryStatusEnum": ["draft", "published"],
+    },
 }
 
 if not DEBUG:

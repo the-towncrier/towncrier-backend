@@ -8,7 +8,8 @@ from urllib.parse import quote
 from django.conf import settings
 
 from apps.stories import constants, prompts, selectors
-from apps.stories.exceptions import StoryGenerationFailedError
+from apps.stories.exceptions import StoryAuthorRequiredError, StoryGenerationFailedError
+from apps.stories.models import UserStory
 from integrations import gemini, groq, unsplash
 from integrations.exceptions import IntegrationError
 
@@ -30,6 +31,32 @@ ANALYSIS_TEMPERATURE = 0.2
 SYNTHESIS_TEMPERATURE = 0.65
 
 URL_SAFE_CHARACTERS = "!~*'()"
+
+
+def save_user_story(*, slug: str, author_id=None, **fields) -> UserStory:
+    if author_id is None:
+        raise StoryAuthorRequiredError
+    story, _ = UserStory.objects.update_or_create(slug=slug, defaults={"author_id": author_id, **fields})
+    return story
+
+
+def set_user_story_status(*, slug: str, status: str) -> UserStory:
+    story = selectors.get_user_story(slug=slug)
+    is_published = status == "published"
+    story.is_published = is_published
+    if story.content is not None:
+        content = dict(story.content) if isinstance(story.content, dict) else {}
+        if isinstance(content.get("story"), dict):
+            content["story"] = {**content["story"], "status": "published" if is_published else "in-research"}
+        else:
+            content.pop("story", None)
+        story.content = content
+    story.save(update_fields=["is_published", "content"])
+    return story
+
+
+def delete_user_story(*, slug: str) -> None:
+    selectors.get_user_story(slug=slug).delete()
 
 
 def analyze_topic(*, topic: str) -> dict:

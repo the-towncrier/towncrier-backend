@@ -6,11 +6,15 @@ from apps.stories.views import (
     StoryImageSearchView,
     StorySynthesisView,
     TopicAnalysisView,
+    UserStoryDetailView,
+    UserStoryListView,
 )
 
 app_name = "stories"
 
 urlpatterns = [
+    path("user-stories/", UserStoryListView.as_view(), name="user-story-list"),
+    path("user-stories/<str:slug>/", UserStoryDetailView.as_view(), name="user-story-detail"),
     path("stories/topic-analysis/", TopicAnalysisView.as_view(), name="topic-analysis"),
     path("stories/synthesis/", StorySynthesisView.as_view(), name="synthesis"),
     path("stories/images/", StoryImageSearchView.as_view(), name="image-search"),

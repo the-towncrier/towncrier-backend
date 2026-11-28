@@ -1,11 +1,12 @@
 from django.shortcuts import render
 from django.views import View
 from drf_spectacular.utils import extend_schema
+from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.stories import services
+from apps.stories import selectors, services
 from apps.stories.serializers import (
     SocialPreviewInputSerializer,
     StoryImageSearchInputSerializer,
@@ -14,7 +15,49 @@ from apps.stories.serializers import (
     StorySynthesisOutputSerializer,
     TopicAnalysisInputSerializer,
     TopicAnalysisOutputSerializer,
+    UserStoryInputSerializer,
+    UserStoryListInputSerializer,
+    UserStoryOutputSerializer,
+    UserStoryStatusInputSerializer,
 )
+
+
+class UserStoryListView(APIView):
+    permission_classes = (AllowAny,)
+
+    @extend_schema(parameters=[UserStoryListInputSerializer], responses=UserStoryOutputSerializer(many=True))
+    def get(self, request):
+        serializer = UserStoryListInputSerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        stories = selectors.list_user_stories(**serializer.validated_data)
+        return Response(UserStoryOutputSerializer(stories, many=True).data)
+
+
+class UserStoryDetailView(APIView):
+    permission_classes = (AllowAny,)
+
+    @extend_schema(responses=UserStoryOutputSerializer)
+    def get(self, request, slug):
+        return Response(UserStoryOutputSerializer(selectors.get_user_story(slug=slug)).data)
+
+    @extend_schema(request=UserStoryInputSerializer, responses=UserStoryOutputSerializer)
+    def put(self, request, slug):
+        serializer = UserStoryInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        story = services.save_user_story(slug=slug, **serializer.validated_data)
+        return Response(UserStoryOutputSerializer(story).data)
+
+    @extend_schema(request=UserStoryStatusInputSerializer, responses=UserStoryOutputSerializer)
+    def patch(self, request, slug):
+        serializer = UserStoryStatusInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        story = services.set_user_story_status(slug=slug, **serializer.validated_data)
+        return Response(UserStoryOutputSerializer(story).data)
+
+    @extend_schema(responses={204: None})
+    def delete(self, request, slug):
+        services.delete_user_story(slug=slug)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class TopicAnalysisView(APIView):

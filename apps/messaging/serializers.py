@@ -1,6 +1,32 @@
 from rest_framework import serializers
 
-from apps.messaging.models import InboxMessage
+from apps.messaging.models import InboxMessage, OutboxEmail
+
+INBOX_FIELDS = (
+    "id",
+    "sender_name",
+    "sender_email",
+    "subject",
+    "content",
+    "message_type",
+    "source_context",
+    "status",
+    "starred",
+    "replies",
+)
+OUTBOX_FIELDS = (
+    "id",
+    "recipient_email",
+    "recipient_name",
+    "admin_name",
+    "subject",
+    "template_id",
+    "template_name",
+    "category",
+    "status",
+    "resend_id",
+    "body_preview",
+)
 
 
 class EmailInputSerializer(serializers.Serializer):
@@ -27,25 +53,41 @@ class InboundEmailEventInputSerializer(serializers.Serializer):
         return data
 
 
+class InboxMessageInputSerializer(serializers.ModelSerializer):
+    id = serializers.UUIDField(required=False)
+
+    class Meta:
+        model = InboxMessage
+        fields = INBOX_FIELDS
+
+
+class InboxMessageUpdateInputSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=InboxMessage.Status.choices, required=False)
+    starred = serializers.BooleanField(required=False)
+    replies = serializers.ListField(child=serializers.DictField(), required=False)
+
+
 class InboxMessageOutputSerializer(serializers.ModelSerializer):
     class Meta:
         model = InboxMessage
-        fields = (
-            "id",
-            "sender_name",
-            "sender_email",
-            "subject",
-            "content",
-            "message_type",
-            "source_context",
-            "status",
-            "starred",
-            "replies",
-            "created_at",
-        )
+        fields = (*INBOX_FIELDS, "created_at")
 
 
 class InboundEmailOutputSerializer(serializers.Serializer):
     success = serializers.BooleanField()
     message = serializers.CharField()
     record = InboxMessageOutputSerializer()
+
+
+class OutboxEmailInputSerializer(serializers.ModelSerializer):
+    id = serializers.UUIDField(required=False)
+
+    class Meta:
+        model = OutboxEmail
+        fields = OUTBOX_FIELDS
+
+
+class OutboxEmailOutputSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = OutboxEmail
+        fields = (*OUTBOX_FIELDS, "created_at")

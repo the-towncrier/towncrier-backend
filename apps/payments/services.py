@@ -1,11 +1,36 @@
 import logging
 from decimal import ROUND_HALF_UP, Decimal
 
+from apps.payments import selectors
 from apps.payments.constants import BillingAction
+from apps.payments.models import Donation, StoryRequest
 from integrations import paystack
 from integrations.exceptions import IntegrationError
 
 logger = logging.getLogger(__name__)
+
+
+def create_story_request(**fields) -> StoryRequest:
+    return StoryRequest.objects.create(**fields)
+
+
+def update_story_request_status(*, story_request_id, status: str) -> StoryRequest:
+    story_request = selectors.get_story_request(story_request_id=story_request_id)
+    story_request.status = status
+    story_request.save(update_fields=["status"])
+    return story_request
+
+
+def create_donation(**fields) -> Donation:
+    return Donation.objects.create(**fields)
+
+
+def update_donation_status(*, donation_id, status: str) -> Donation:
+    donation = selectors.get_donation(donation_id=donation_id)
+    donation.status = status
+    donation.save(update_fields=["status"])
+    return donation
+
 
 LEDGER_MESSAGES = {
     BillingAction.REFUND: "Refund processed and recorded in Towncrier ledger.",
