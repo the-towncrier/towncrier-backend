@@ -6,7 +6,7 @@ Django API for [Towncrier](../towncrier). The frontend lives in the sibling `tow
 
 ```sh
 uv sync
-cp .env.example .env   # then set DJANGO_SECRET_KEY
+cp .env.example .env   # then set DJANGO_SECRET_KEY and DATABASE_URL (Neon staging)
 uv run python manage.py migrate
 uv run python manage.py runserver 8000
 ```

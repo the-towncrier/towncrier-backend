@@ -56,12 +56,11 @@ TEMPLATES = [
     },
 ]
 
-# DATABASE_URL points at Supabase Postgres (use the pooler URL in production).
-# shortcut: falls back to local SQLite so the skeleton runs before Supabase is wired; remove once it is.
-DATABASES = {"default": env.db_url_config(env("DATABASE_URL", default="") or f"sqlite:///{BASE_DIR / 'db.sqlite3'}")}
+# DATABASE_URL is the Neon branch to use (staging locally); use the pooled connection string.
+DATABASES = {"default": env.db("DATABASE_URL")}
 DATABASES["default"]["CONN_MAX_AGE"] = env.int("DB_CONN_MAX_AGE", default=0)
 if DATABASES["default"]["ENGINE"].endswith("postgresql"):
-    # Supabase's transaction-mode pooler does not support server-side cursors.
+    # Neon's pooler (PgBouncer, transaction mode) does not support server-side cursors.
     DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
