@@ -1,0 +1,48 @@
+# Testing
+
+We work test-first. Every behaviour change starts with a failing test.
+
+## Workflow
+
+1. Write the test that describes the behaviour. Run it and watch it fail for the right reason.
+2. Write the least code that makes it pass.
+3. Refactor with the tests green.
+4. Run the full checks from the "Definition of done" in [AGENTS.md](../../AGENTS.md).
+
+## Layout
+
+Tests live in `apps/<domain>/tests/`, one module per layer:
+
+| Module | Tests | Style |
+|---|---|---|
+| `test_models.py` | model invariants (`save`, constraints) | create instances directly |
+| `test_selectors.py` | queries return the right rows | create rows, call the selector |
+| `test_services.py` | business rules and side effects | call the service, assert state and raised errors |
+| `test_views.py` | the HTTP contract: status, body, auth | `api_client` against literal URLs |
+
+Views are tested through HTTP with literal paths (`/api/me/`) because the URL is part of the contract with the frontend. Business rules are tested at the service level, not through views.
+
+## Conventions
+
+- Name tests after the outcome: `test_unsubscribed_readers_are_excluded_from_broadcasts`.
+- Arrange / act / assert, separated by blank lines.
+- One behaviour per test; use `pytest.mark.parametrize` for variations.
+- Use `@pytest.mark.django_db` only on tests that touch the database.
+- Mock at the boundary only: integrations (outbound HTTP) and the JWKS client. Never mock our own services or selectors.
+
+## Fixtures (`conftest.py`)
+
+| Fixture | Gives you |
+|---|---|
+| `api_client` | DRF `APIClient` |
+| `make_token(**claims)` | a signed Neon Auth-style JWT; override any claim, or `key=` to forge a signature |
+| `authenticated_client` | `api_client` already sending a valid Bearer token |
+| `neon_auth` (autouse) | JWKS replaced by a local key, so no test calls Neon Auth |
+
+Add a fixture to `conftest.py` only when two or more apps need it; otherwise keep it in that app's `tests/conftest.py`.
+
+## Database
+
+- Tests run against a `test_<db>` database created on the Neon branch in `DATABASE_URL`, through the **direct** host (the pooler leaves sessions open; see `conftest.py`).
+- `--reuse-db` is on by default: the first run takes about a minute, later runs about 20 seconds. After changing models run `uv run pytest --create-db` once.
+- If a run is interrupted and the next one says the test database "already exists" or "is being accessed by other users", run with `--create-db`.
