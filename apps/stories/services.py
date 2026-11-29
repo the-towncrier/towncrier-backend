@@ -7,8 +7,10 @@ from urllib.parse import quote
 
 from django.conf import settings
 
+from apps.accounts import selectors as accounts_selectors
+from apps.messaging import services as messaging
 from apps.stories import constants, prompts, selectors
-from apps.stories.exceptions import StoryAuthorRequiredError, StoryGenerationFailedError
+from apps.stories.exceptions import StoryForbiddenError, StoryGenerationFailedError
 from apps.stories.models import UserStory
 from integrations import gemini, groq, unsplash
 from integrations.exceptions import IntegrationError
@@ -33,15 +35,27 @@ SYNTHESIS_TEMPERATURE = 0.65
 URL_SAFE_CHARACTERS = "!~*'()"
 
 
-def save_user_story(*, slug: str, author_id=None, **fields) -> UserStory:
-    if author_id is None:
-        raise StoryAuthorRequiredError
-    story, _ = UserStory.objects.update_or_create(slug=slug, defaults={"author_id": author_id, **fields})
+def save_user_story(
+    *, slug: str, user_id: str, user_email: str | None, user_name: str | None, is_admin: bool, **fields
+) -> UserStory:
+    if _is_editorial(fields.get("content")) and not is_admin:
+        raise StoryForbiddenError("Only admins can save editorial stories.")
+    story = selectors.get_story_by_slug(slug=slug)
+    if story is None:
+        story = UserStory.objects.create(slug=slug, author_id=user_id, **fields)
+        if user_email and not _is_editorial(story.content):
+            _send_story_ready_email(story=story, email=user_email, name=user_name)
+        return story
+    _ensure_can_change(story=story, user_id=user_id, is_admin=is_admin)
+    for name, value in fields.items():
+        setattr(story, name, value)
+    story.save()
     return story
 
 
-def set_user_story_status(*, slug: str, status: str) -> UserStory:
+def set_user_story_status(*, slug: str, status: str, user_id: str, is_admin: bool) -> UserStory:
     story = selectors.get_user_story(slug=slug)
+    _ensure_can_change(story=story, user_id=user_id, is_admin=is_admin)
     is_published = status == "published"
     story.is_published = is_published
     if story.content is not None:
@@ -55,8 +69,44 @@ def set_user_story_status(*, slug: str, status: str) -> UserStory:
     return story
 
 
-def delete_user_story(*, slug: str) -> None:
-    selectors.get_user_story(slug=slug).delete()
+def delete_user_story(*, slug: str, user_id: str, is_admin: bool) -> None:
+    story = selectors.get_user_story(slug=slug)
+    _ensure_can_change(story=story, user_id=user_id, is_admin=is_admin)
+    story.delete()
+
+
+def _ensure_can_change(*, story: UserStory, user_id: str, is_admin: bool) -> None:
+    if not is_admin and str(story.author_id) != user_id:
+        raise StoryForbiddenError
+
+
+def _is_editorial(content) -> bool:
+    return (
+        isinstance(content, dict)
+        and isinstance(content.get("story"), dict)
+        and bool(content["story"].get("isEditorial"))
+    )
+
+
+def _send_story_ready_email(*, story: UserStory, email: str, name: str | None) -> None:
+    story_content = story.content.get("story") if isinstance(story.content, dict) else None
+    story_content = story_content if isinstance(story_content, dict) else {}
+    chapters = [
+        (chapter if isinstance(chapter, str) else chapter.get("title") or "").strip()
+        for chapter in story_content.get("chapters") or []
+        if isinstance(chapter, str | dict)
+    ]
+    profile = accounts_selectors.find_user_profile(user_id=story.author_id)
+    messaging.send_story_ready_email(
+        email=email,
+        name=name,
+        story_prompt=story.prompt,
+        story_title=story.title,
+        story_slug=story.slug,
+        chapters=[chapter for chapter in chapters if chapter],
+        tokens_left=profile.token_balance if profile else 0,
+        story_image_url=story.cover_image or story_content.get("image") or "",
+    )
 
 
 def analyze_topic(*, topic: str) -> dict:
@@ -99,7 +149,7 @@ def build_social_preview(*, slug: str) -> dict:
         preview.update(title=meta["title"], description=meta["description"], image_url=f"{site_url}{meta['image']}")
         return preview
 
-    story = selectors.get_story_by_slug(slug=slug)
+    story = selectors.get_published_story_by_slug(slug=slug)
     if story is None:
         return preview
 

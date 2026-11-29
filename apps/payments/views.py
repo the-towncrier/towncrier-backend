@@ -4,6 +4,8 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts import selectors as accounts_selectors
+from apps.accounts.permissions import IsAdmin
 from apps.payments import selectors, services
 from apps.payments.serializers import (
     BillingActionInputSerializer,
@@ -11,6 +13,7 @@ from apps.payments.serializers import (
     DonationInputSerializer,
     DonationOutputSerializer,
     DonationStatusInputSerializer,
+    PublicStoryRequestOutputSerializer,
     StoryRequestInputSerializer,
     StoryRequestOutputSerializer,
     StoryRequestStatusInputSerializer,
@@ -22,7 +25,12 @@ class StoryRequestListView(APIView):
 
     @extend_schema(responses=StoryRequestOutputSerializer(many=True))
     def get(self, request):
-        return Response(StoryRequestOutputSerializer(selectors.list_story_requests(), many=True).data)
+        serializer_class = (
+            StoryRequestOutputSerializer
+            if accounts_selectors.is_admin(user=request.user)
+            else PublicStoryRequestOutputSerializer
+        )
+        return Response(serializer_class(selectors.list_story_requests(), many=True).data)
 
     @extend_schema(request=StoryRequestInputSerializer, responses={201: StoryRequestOutputSerializer})
     def post(self, request):
@@ -33,7 +41,7 @@ class StoryRequestListView(APIView):
 
 
 class StoryRequestDetailView(APIView):
-    permission_classes = (AllowAny,)
+    permission_classes = (IsAdmin,)
 
     @extend_schema(request=StoryRequestStatusInputSerializer, responses=StoryRequestOutputSerializer)
     def patch(self, request, pk):
@@ -44,7 +52,8 @@ class StoryRequestDetailView(APIView):
 
 
 class DonationListView(APIView):
-    permission_classes = (AllowAny,)
+    def get_permissions(self):
+        return [AllowAny()] if self.request.method == "POST" else [IsAdmin()]
 
     @extend_schema(responses=DonationOutputSerializer(many=True))
     def get(self, request):
@@ -59,7 +68,7 @@ class DonationListView(APIView):
 
 
 class DonationDetailView(APIView):
-    permission_classes = (AllowAny,)
+    permission_classes = (IsAdmin,)
 
     @extend_schema(request=DonationStatusInputSerializer, responses=DonationOutputSerializer)
     def patch(self, request, pk):
@@ -70,7 +79,7 @@ class DonationDetailView(APIView):
 
 
 class BillingActionView(APIView):
-    permission_classes = (AllowAny,)
+    permission_classes = (IsAdmin,)
 
     @extend_schema(request=BillingActionInputSerializer, responses=BillingActionOutputSerializer)
     def post(self, request):

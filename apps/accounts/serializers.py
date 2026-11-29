@@ -7,30 +7,17 @@ class MeOutputSerializer(serializers.Serializer):
     id = serializers.CharField()
     email = serializers.EmailField(allow_null=True)
     name = serializers.CharField(allow_null=True)
-
-
-class AdminLoginInputSerializer(serializers.Serializer):
-    email = serializers.CharField()
-    password = serializers.CharField(trim_whitespace=False)
+    admin_role = serializers.CharField(allow_null=True)
 
 
 class AdminCreateInputSerializer(serializers.Serializer):
     email = serializers.EmailField()
-    password = serializers.CharField(trim_whitespace=False)
     name = serializers.CharField(allow_blank=True, default="")
     role = serializers.ChoiceField(choices=Admin.Role.choices, default=Admin.Role.ADMIN)
 
 
 class AdminRoleInputSerializer(serializers.Serializer):
     role = serializers.ChoiceField(choices=Admin.Role.choices)
-
-
-class AdminRoleLookupInputSerializer(serializers.Serializer):
-    email = serializers.CharField()
-
-
-class AdminRoleLookupOutputSerializer(serializers.Serializer):
-    role = serializers.CharField(allow_null=True)
 
 
 class AdminOutputSerializer(serializers.ModelSerializer):
@@ -42,7 +29,7 @@ class AdminOutputSerializer(serializers.ModelSerializer):
 class UserProfileSyncInputSerializer(serializers.ModelSerializer):
     class Meta:
         model = UserProfile
-        fields = ("email", "name", "avatar_url", "token_balance", "referral_code", "referred_by", "status")
+        fields = ("name", "avatar_url", "token_balance", "referred_by", "status")
 
 
 class UserProfileUpdateInputSerializer(serializers.Serializer):
@@ -70,12 +57,6 @@ class UserProfileOutputSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         )
-
-
-class ReferralInputSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Referral
-        fields = ("referrer_code", "referrer_user_id", "referrer_email", "referred_email", "tokens_awarded", "status")
 
 
 class ReferralOutputSerializer(serializers.ModelSerializer):

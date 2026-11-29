@@ -1,27 +1,38 @@
+import json
 import time
 from types import SimpleNamespace
 
+import environ
 import httpx
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from django.core.cache import cache
 from rest_framework.test import APIClient
 
+from apps.accounts.models import Admin
 from apps.core import authentication
 from integrations import http
 
 NEON_AUTH_URL = "https://ep-test.neonauth.example.aws.neon.tech/neondb/auth"
 NEON_AUTH_ISSUER = "https://ep-test.neonauth.example.aws.neon.tech"
 SIGNING_KEY = Ed25519PrivateKey.generate()
+READER_ID = "00000000-0000-0000-0000-000000000001"
+ADMIN_ID = "00000000-0000-0000-0000-0000000000ad"
+ADMIN_EMAIL = "editor@thetowncrier.fyi"
 
 
 @pytest.fixture(scope="session")
 def django_db_modify_db_settings():
-    # PgBouncer keeps sessions open on the test database, so tests use Neon's direct host.
+    from django.conf import settings
     from django.db import connections
 
     db = connections["default"].settings_dict
-    db["HOST"] = db["HOST"].replace("-pooler.", ".")
+    if settings.TEST_DATABASE_URL:
+        db.update({"OPTIONS": {}, **environ.Env.db_url_config(settings.TEST_DATABASE_URL)})
+    else:
+        # PgBouncer keeps sessions open on the test database, so tests use Neon's direct host.
+        db["HOST"] = db["HOST"].replace("-pooler.", ".")
 
 
 @pytest.fixture
@@ -76,9 +87,10 @@ def make_token():
     def _make_token(key=SIGNING_KEY, **claims):
         now = int(time.time())
         payload = {
-            "sub": "00000000-0000-0000-0000-000000000001",
+            "sub": READER_ID,
             "email": "reader@example.com",
             "name": "Reader",
+            "emailVerified": True,
             "iat": now,
             "exp": now + 900,
             "iss": NEON_AUTH_ISSUER,
@@ -91,6 +103,36 @@ def make_token():
 
 
 @pytest.fixture
-def authenticated_client(api_client, make_token):
+def authenticated_client(db, make_token):
+    api_client = APIClient()
     api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {make_token()}")
     return api_client
+
+
+def _signed_in_as_admin(make_token, role):
+    api_client = APIClient()
+    Admin.objects.create(email=ADMIN_EMAIL, name="Editor", role=role)
+    api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {make_token(sub=ADMIN_ID, email=ADMIN_EMAIL, name='Editor')}")
+    return api_client
+
+
+@pytest.fixture
+def admin_client(db, make_token):
+    return _signed_in_as_admin(make_token, Admin.Role.ADMIN)
+
+
+@pytest.fixture
+def super_admin_client(db, make_token):
+    return _signed_in_as_admin(make_token, Admin.Role.SUPER_ADMIN)
+
+
+@pytest.fixture(autouse=True)
+def clear_throttle_history():
+    cache.clear()
+
+
+@pytest.fixture
+def sent_emails(mock_http):
+    """Accept every outbound Resend send; call the result to get the JSON payloads sent so far."""
+    requests = mock_http(lambda request: httpx.Response(200, json={"id": "re_test"}))
+    return lambda: [json.loads(request.content) for request in requests if request.url.path == "/emails"]

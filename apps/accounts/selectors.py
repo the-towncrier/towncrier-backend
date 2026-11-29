@@ -12,8 +12,26 @@ def get_admin(*, admin_id) -> Admin:
     return get_object_or_404(Admin, id=admin_id)
 
 
-def get_admin_role(*, email: str) -> str | None:
-    return Admin.objects.filter(email=email.strip().lower()).values_list("role", flat=True).first()
+def get_admin_for_user(*, user) -> Admin | None:
+    if user is None or not user.email or not user.claims.get("emailVerified"):
+        return None
+    return Admin.objects.filter(email=user.email.strip().lower()).first()
+
+
+def find_user_profile(*, user_id) -> UserProfile | None:
+    return UserProfile.objects.filter(id=user_id).first()
+
+
+def is_admin(*, user) -> bool:
+    return get_admin_for_user(user=user) is not None
+
+
+def get_profile_by_referral_code(*, referral_code: str) -> UserProfile | None:
+    return UserProfile.objects.filter(referral_code=referral_code).first()
+
+
+def is_email_referred(*, email: str) -> bool:
+    return Referral.objects.filter(referred_email=email).exists()
 
 
 def list_user_profiles(*, referral_code: str | None = None) -> QuerySet[UserProfile]:

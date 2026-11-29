@@ -31,6 +31,12 @@ class StoryRequestOutputSerializer(serializers.ModelSerializer):
         )
 
 
+class PublicStoryRequestOutputSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = StoryRequest
+        fields = ("id", "topic", "category", "votes", "status", "created_at")
+
+
 class DonationInputSerializer(serializers.ModelSerializer):
     class Meta:
         model = Donation

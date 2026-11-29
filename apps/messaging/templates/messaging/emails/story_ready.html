@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Your story is ready. Hot off the drum.</title>
+  
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter+Tight:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+
+</head>
+<body style="margin: 0; padding: 0; background-color: #e2e8f0; font-family: 'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; -webkit-font-smoothing: antialiased;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #e2e8f0; padding: 24px 12px;">
+    <tr>
+      <td align="center">
+        <!-- Main Card -->
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width: 580px; background-color: #ffffff; border-radius: 20px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,0.06);">
+          <tr>
+            <td style="padding: 0 0 32px 0;">
+              <!-- Blue Hero Header -->
+              <div style="background-color: #2563eb; padding: 32px 32px 54px 32px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom: 24px;">
+                  <tr>
+                    <td>
+                      <div style="font-family: 'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 20px; font-weight: 800; color: #ffffff;">
+                        <span style="display: inline-block; vertical-align: middle; margin-right: 6px;">
+                          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="3"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3.5"/></svg>
+                        </span>
+                        towncrier
+                      </div>
+                    </td>
+                    <td align="right" style="font-family: 'JetBrains Mono', Menlo, Consolas, monospace; font-size: 11px; font-weight: 700; color: #bfdbfe; letter-spacing: 0.08em; text-transform: uppercase;">
+                      AI STUDIO
+                    </td>
+                  </tr>
+                </table>
+
+                <h1 style="margin: 0; font-family: 'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 44px; font-weight: 900; line-height: 1.0; letter-spacing: -0.04em; color: #ffffff;">
+                  Your story<br>is ready.
+                </h1>
+                <div style="font-family: 'Instrument Serif', Georgia, serif; font-style: italic; font-size: 24px; color: #bfdbfe; margin-top: 6px;">
+                  Hot off the drum.
+                </div>
+              </div>
+
+              <!-- Overlapping White Generated Story Card -->
+              <div style="padding: 0 24px; margin-top: -36px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #ffffff; border-radius: 18px; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.1); border: 1px solid #e2e8f0;">
+                  <tr>
+                    <td style="padding: 0;">
+                      <!-- Generated Cover Art -->
+                      <div style="position: relative; height: 210px; background: #1e3a8a; overflow: hidden;">
+                        <img src="{{ story_image_url }}" alt="{{ story_title }}" style="width: 100%; height: 100%; object-fit: cover; display: block;" onerror="this.onerror=null; this.src='https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?w=600&auto=format&fit=crop&q=80';" />
+                        <div style="position: absolute; bottom: 12px; left: 14px; background: rgba(0,0,0,0.7); backdrop-filter: blur(4px); padding: 5px 12px; border-radius: 999px; font-family: 'JetBrains Mono', Menlo, Consolas, monospace; font-size: 11px; color: #ffffff;">
+                          You asked: “{{ story_prompt }}”
+                        </div>
+                      </div>
+
+                      <div style="padding: 24px 24px 28px 24px;">
+                        <!-- Story Title -->
+                        <h2 style="margin: 0 0 18px 0; font-family: 'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 24px; font-weight: 900; letter-spacing: -0.03em; color: #09090b;">
+                          {{ story_title }}
+                        </h2>
+
+                        <!-- Chapter Breakdown (Balanced Columns or Clean List) -->
+                        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom: 24px;">
+                          <tr>
+                            <td width="100%" style="vertical-align: top; ">{% for chapter in chapters %}
+                              
+                                <div style="font-family: 'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 13px; color: #334155; margin-bottom: 10px; line-height: 1.4;">
+                                  <strong style="color: #2563eb; font-family: 'JetBrains Mono', Menlo, Consolas, monospace; font-size: 11px; margin-right: 6px;">{{ forloop.counter|stringformat:"02d" }}</strong> {{ chapter }}
+                                </div>{% endfor %}
+                              
+                            </td>
+                            
+                          </tr>
+                        </table>
+
+                        <!-- CTA Button -->
+                        <div style="text-align: center;">
+                          <a href="{{ story_url }}" style="display: block; background-color: #2563eb; color: #ffffff; font-family: 'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 14.5px; font-weight: 700; text-decoration: none; padding: 14px 24px; border-radius: 9999px;">
+                            Open your story &rarr;
+                          </a>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                </table>
+              </div>
+
+              <!-- Token Status Row -->
+              <div style="padding: 20px 32px 0 32px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td style="font-family: 'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 12.5px; color: #64748b;">
+                      <span style="color: #10b981; font-weight: 700;">&#10003; 1 token used</span> · {{ tokens_left }} left
+                    </td>
+                    <td align="right">
+                      <a href="{{ site_url }}/" style="font-family: 'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 12.5px; font-weight: 700; color: #2563eb; text-decoration: none;">
+                        Ask Gangan another
+                      </a>
+                    </td>
+                  </tr>
+                </table>
+
+                <!-- Footer -->
+                
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top: 36px; padding-top: 24px; border-top: 1px solid #e2e8f0;">
+      <tr>
+        <td style="font-family: 'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 13px; font-weight: 700; color: #0f172a;">
+          <span style="display: inline-block; vertical-align: middle; margin-right: 6px;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/></svg>
+          </span>
+          Stories that echo.
+        </td>
+        <td align="right" style="font-family: 'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 11px; font-weight: 600; color: #64748b;">
+          <a href="{{ site_url }}" style="color: inherit; text-decoration: none; font-weight: 700;">Visit website →</a>
+        </td>
+      </tr>
+      <tr>
+        <td colspan="2" style="font-family: 'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 11px; line-height: 1.5; color: #64748b; padding-top: 16px;">
+          You're getting this because you created a story in AI Studio. <a href="{{ site_url }}" style="color: inherit; text-decoration: underline;">Visit website</a> · <a href="{{ unsubscribe_url }}" style="color: inherit; text-decoration: underline;">Unsubscribe</a><br>Towncrier, 14 Broad Street, Lagos Island, Nigeria
+        </td>
+      </tr>
+    </table>
+  
+              </div>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

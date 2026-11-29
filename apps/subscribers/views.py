@@ -4,6 +4,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.permissions import IsAdmin
 from apps.subscribers import selectors, services
 from apps.subscribers.serializers import (
     SubscriberInputSerializer,
@@ -14,7 +15,8 @@ from apps.subscribers.serializers import (
 
 
 class SubscriberListView(APIView):
-    permission_classes = (AllowAny,)
+    def get_permissions(self):
+        return [AllowAny()] if self.request.method == "POST" else [IsAdmin()]
 
     @extend_schema(responses=SubscriberOutputSerializer(many=True))
     def get(self, request):
@@ -34,7 +36,7 @@ class SubscriberListView(APIView):
 
 
 class SubscriberStatusView(APIView):
-    permission_classes = (AllowAny,)
+    permission_classes = (IsAdmin,)
 
     @extend_schema(request=SubscriberStatusInputSerializer, responses=SubscriberStatusOutputSerializer)
     def patch(self, request):

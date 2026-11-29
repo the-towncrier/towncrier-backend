@@ -1,6 +1,7 @@
 import logging
 from decimal import ROUND_HALF_UP, Decimal
 
+from apps.messaging import services as messaging
 from apps.payments import selectors
 from apps.payments.constants import BillingAction
 from apps.payments.models import Donation, StoryRequest
@@ -11,7 +12,15 @@ logger = logging.getLogger(__name__)
 
 
 def create_story_request(**fields) -> StoryRequest:
-    return StoryRequest.objects.create(**fields)
+    story_request = StoryRequest.objects.create(**fields)
+    if story_request.email:
+        messaging.send_story_request_confirmation_email(
+            email=story_request.email,
+            request_text=story_request.topic,
+            category=story_request.category or "General",
+            request_id=str(story_request.id)[-6:].upper(),
+        )
+    return story_request
 
 
 def update_story_request_status(*, story_request_id, status: str) -> StoryRequest:
@@ -22,7 +31,10 @@ def update_story_request_status(*, story_request_id, status: str) -> StoryReques
 
 
 def create_donation(**fields) -> Donation:
-    return Donation.objects.create(**fields)
+    donation = Donation.objects.create(**fields)
+    if donation.email and not donation.is_anonymous:
+        messaging.send_donation_thank_you_email(email=donation.email, amount=f"{donation.amount:,.0f}")
+    return donation
 
 
 def update_donation_status(*, donation_id, status: str) -> Donation:

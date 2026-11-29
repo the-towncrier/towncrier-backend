@@ -21,23 +21,37 @@ Requests without a Bearer header are anonymous. A Bearer header with a bad token
 
 ## Permissions
 
-- Every view declares `permission_classes`.
-- `IsAuthenticated` for anything tied to a user.
-- During the faithful port, endpoints that are public today stay public (`AllowAny`); tightening them is tracked in [../port/status.md](../port/status.md).
+The default permission is `IsAdmin`, so a view that forgets to declare one is closed. Every view still declares its own.
+
+| Class | Who |
+|---|---|
+| `AllowAny` | Anyone: health, sitemap, social preview, `GET` stories (published and editorial rows only, plus your own), `GET` story requests (public fields only), `POST` subscribers, story requests and donations. |
+| `IsAuthenticated` | Any signed-in user: `/api/me`, saving stories (ownership is checked in the service), AI and image search (rate-limited per user: synthesis 10/h, topic analysis 30/h, images 60/h). |
+| `IsProfileOwner` / `IsProfileOwnerOrAdmin` | `/api/profiles/<id>/`: the owner syncs their own profile; the owner or an admin reads and edits it. |
+| `IsAdmin` | Everything else. |
+| `IsSuperAdmin` | Creating, changing and removing admins. |
+
+Owner means the token's `sub` equals the row's id (`UserProfile.id`, `UserStory.author_id`).
+
+The inbound Resend webhook takes no user token; it requires a valid Svix signature made with `RESEND_WEBHOOK_SECRET`.
 
 ## Admins
 
-Ported as-is: admins live in the `admins` table with unsalted sha256 password hashes, checked by `POST /api/admins/login/`. The frontend then keeps a hardcoded session marker in localStorage. The target is Neon Auth users with an admin role.
+Admins are ordinary Neon Auth users. A caller is an admin when the token's `emailVerified` is true and its email is in the `admins` table (`apps.accounts.selectors.get_admin_for_user`). `GET /api/me` returns `admin_role` (`null`, `admin` or `super_admin`). There are no admin passwords in this database.
 
-To create an admin locally:
+Neon Auth requires email verification (code by email), so every token belongs to a verified email; Google accounts arrive verified.
+
+To create the first super admin, set `SUPER_ADMIN_EMAIL` and `SUPER_ADMIN_PASSWORD` in `.env` and run:
 
 ```sh
-uv run python manage.py shell -c "from apps.accounts.services import create_admin; create_admin(email='you@example.com', password='choose-one', name='You', role='super_admin')"
+uv run python manage.py seed_super_admin
 ```
+
+It signs the email up with Neon Auth (or keeps the existing account and its password), marks the email verified, and records the `super_admin` row. Further admins are added from the dashboard by a super admin; they sign up with that email themselves.
 
 ## Frontend side
 
-`../towncrier-frontend/src/lib/neonAuth.ts` talks to Neon Auth's REST endpoints (`get-session`, `sign-in/email`, `sign-up/email`, `sign-in/social`, `request-password-reset`, `sign-out`, `token`) with `credentials: 'include'`. `src/lib/api.ts` adds the JWT from `token` to every API request, cached until a minute before it expires.
+`../towncrier-frontend/src/lib/neonAuth.ts` talks to Neon Auth's REST endpoints (`get-session`, `sign-in/email`, `sign-up/email`, `email-otp/verify-email`, `email-otp/send-verification-otp`, `sign-in/social`, `request-password-reset`, `sign-out`, `token`) with `credentials: 'include'`. `src/lib/api.ts` adds the JWT from `token` to every API request, cached until a minute before it expires.
 
 ## Testing
 

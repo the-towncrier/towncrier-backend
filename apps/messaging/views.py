@@ -4,6 +4,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.permissions import IsAdmin
 from apps.messaging import selectors, services
 from apps.messaging.serializers import (
     EmailInputSerializer,
@@ -19,7 +20,7 @@ from apps.messaging.serializers import (
 
 
 class EmailSendView(APIView):
-    permission_classes = (AllowAny,)
+    permission_classes = (IsAdmin,)
 
     @extend_schema(request=EmailInputSerializer, responses=EmailOutputSerializer)
     def post(self, request):
@@ -35,6 +36,7 @@ class ResendInboundWebhookView(APIView):
 
     @extend_schema(request=dict, responses=InboundEmailOutputSerializer)
     def post(self, request):
+        services.verify_resend_webhook(headers=request.headers, body=request.body)
         serializer = InboundEmailEventInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         message = services.receive_inbound_email(event=serializer.validated_data)
@@ -50,7 +52,7 @@ class ResendInboundWebhookView(APIView):
 
 
 class InboxMessageListView(APIView):
-    permission_classes = (AllowAny,)
+    permission_classes = (IsAdmin,)
 
     @extend_schema(responses=InboxMessageOutputSerializer(many=True))
     def get(self, request):
@@ -70,7 +72,7 @@ class InboxMessageListView(APIView):
 
 
 class InboxMessageDetailView(APIView):
-    permission_classes = (AllowAny,)
+    permission_classes = (IsAdmin,)
 
     @extend_schema(responses=InboxMessageOutputSerializer)
     def get(self, request, pk):
@@ -90,7 +92,7 @@ class InboxMessageDetailView(APIView):
 
 
 class OutboxEmailListView(APIView):
-    permission_classes = (AllowAny,)
+    permission_classes = (IsAdmin,)
 
     @extend_schema(responses=OutboxEmailOutputSerializer(many=True))
     def get(self, request):
@@ -110,7 +112,7 @@ class OutboxEmailListView(APIView):
 
 
 class OutboxEmailDetailView(APIView):
-    permission_classes = (AllowAny,)
+    permission_classes = (IsAdmin,)
 
     @extend_schema(responses={204: None})
     def delete(self, request, pk):
