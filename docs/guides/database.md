@@ -30,7 +30,7 @@ The nine tables ported from Supabase keep their names (`admins`, `newsletter_sub
 | Former Supabase feature | Now |
 |---|---|
 | `generate_story_slug()` trigger | `UserStory.save()` |
-| `handle_new_user()` trigger on `auth.users` | not ported yet; profile creation moves to a service when auth is wired |
+| `handle_new_user()` trigger on `auth.users` | the frontend upserts the profile after sign-in (`PUT /api/profiles/{id}/`) |
 | Foreign keys to `auth.users` | plain UUID columns holding the Neon Auth user id |
 | Row level security policies | replaced by API permissions |
 | Realtime publication | not ported |

@@ -27,7 +27,17 @@ Requests without a Bearer header are anonymous. A Bearer header with a bad token
 
 ## Admins
 
-Not migrated yet. The ported `admins` table (sha256 password hashes compared by the frontend) is kept as-is for the port; the target is Neon Auth users with an admin role.
+Ported as-is: admins live in the `admins` table with unsalted sha256 password hashes, checked by `POST /api/admins/login/`. The frontend then keeps a hardcoded session marker in localStorage. The target is Neon Auth users with an admin role.
+
+To create an admin locally:
+
+```sh
+uv run python manage.py shell -c "from apps.accounts.services import create_admin; create_admin(email='you@example.com', password='choose-one', name='You', role='super_admin')"
+```
+
+## Frontend side
+
+`../towncrier-frontend/src/lib/neonAuth.ts` talks to Neon Auth's REST endpoints (`get-session`, `sign-in/email`, `sign-up/email`, `sign-in/social`, `request-password-reset`, `sign-out`, `token`) with `credentials: 'include'`. `src/lib/api.ts` adds the JWT from `token` to every API request, cached until a minute before it expires.
 
 ## Testing
 

@@ -26,7 +26,9 @@ uv run python manage.py runserver 8000
 | http://localhost:8000/api/docs/ | Swagger UI (OpenAPI) |
 | http://localhost:8000/admin/ | Django admin (`uv run python manage.py createsuperuser` first) |
 
-The frontend (`../towncrier-frontend`, `npm run dev`) runs on http://localhost:3000, which is already allowed by CORS.
+The frontend (`../towncrier-frontend`, `npm run dev`) runs on http://localhost:3000, which is already allowed by CORS. Its `.env` needs `VITE_API_BASE_URL=http://localhost:8000` and `VITE_NEON_AUTH_URL` (the same branch as `NEON_AUTH_URL` here); see its `.env.example`.
+
+The staging database starts empty. Create an admin to use the dashboard: see [../architecture/authentication.md](../architecture/authentication.md#admins).
 
 ## Production image
 
