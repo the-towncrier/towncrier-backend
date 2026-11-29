@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: towncrier
+          POSTGRES_PASSWORD: towncrier
+          POSTGRES_DB: towncrier
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://towncrier:towncrier@localhost:5432/towncrier
+      DJANGO_SECRET_KEY: ci-only-not-a-secret
+      NEON_AUTH_URL: https://ep-ci.neonauth.example.aws.neon.tech/neondb/auth
+      NEON_AUTH_JWKS_URL: https://ep-ci.neonauth.example.aws.neon.tech/neondb/auth/.well-known/jwks.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run python manage.py makemigrations --check --dry-run
+      - run: uv run python manage.py spectacular --validate --fail-on-warn > /dev/null
+      - run: uv run pytest --create-db

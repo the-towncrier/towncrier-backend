@@ -85,7 +85,6 @@ Removed instead of ported, because nothing called them: `deleteStoryRequestFromD
 | Area | Before | Now | Why |
 |---|---|---|---|
 | Auth | Supabase Auth | Neon Auth, Bearer JWT | [ADR 0003](../decisions/0003-neon-auth-with-bearer-jwt.md) |
-| Admin password hashing | sha256 in the browser, compared with the anon key | sha256 on the server | the hash table is no longer readable from the browser |
 | Profiles of non-UUID users (local fallback users) | updated by email | not sent to the server | they can never have a server row (the id comes from the auth provider) |
 | Live inbox | Supabase realtime | 15 s polling | no realtime service |
 | Money columns | `numeric` without precision | `numeric(14,2)`, serialized as numbers | Django `DecimalField` requires precision |
@@ -95,25 +94,37 @@ Removed instead of ported, because nothing called them: `deleteStoryRequestFromD
 | Gemini API key | URL query | `x-goog-api-key` header | URLs are logged |
 | Missing provider key | upstream call with an empty key | `500 integration_not_configured` | fail fast |
 
+## Fixed after the port (Phase 1, 2026-11-29)
+
+See section 5 of `../towncrier-frontend/docs/audit-2026-11.md`.
+
+- Every endpoint has a permission (see [../architecture/authentication.md](../architecture/authentication.md)); the default is admin-only.
+- Admins are Neon Auth users checked on the server; the password login, hashes and hardcoded browser session are gone.
+- Neon Auth sign-in only: no fake local users; email verification is a Neon Auth code.
+- Welcome, story request confirmation, donation thank-you, story-ready and referral reward emails are sent by the server from escaped Django templates (`apps/messaging/templates/messaging/emails/`). `POST /api/emails/` is admin-only.
+- Referral credit happens on the server when a new profile is created, once per email, never to yourself. The referral code is derived from the user id.
+- Profile sync no longer sends `token_balance`, so it no longer resets balances.
+- Story ownership comes from the token; only admins save editorial stories; drafts are visible only to their author and admins. Social previews show published stories only.
+- The public story request list hides emails and payment references.
+- The inbound webhook checks the Resend (Svix) signature.
+
 ## Known bugs ported as-is
 
-Full list with evidence: `../towncrier-frontend/docs/audit-2026-11.md`. Those in code that now runs here or talks to here:
+Full list with evidence: `../towncrier-frontend/docs/audit-2026-11.md`. Those still open in code that runs here or talks to here:
 
-- Every endpoint is public (`AllowAny`), as the Supabase anon key was: anyone can read subscribers, edit token balances, manage admins, or delete inbox and outbox.
-- Sign-in falls back to a local fake user when Neon Auth rejects the password or is unreachable; Google sign-in falls back to a mock user.
-- Profile sync on every load resets `token_balance` to 2 (the frontend sends its default).
-- Token balances are written as absolute values by the client; referral credit is read-then-write in the client.
-- Admin session is a hardcoded string checked in the browser; admin passwords are unsalted sha256.
+- Token balances are written as absolute values by the client (owner or admin may `PATCH` them) until Phase 2.
 - Payments are trusted from the browser; nothing verifies them with Paystack. Billing actions report success even when the refund fails.
-- Editorial story saves send no `author_id`, which is required, so the server rejects them; the frontend keeps them in localStorage and reports success.
-- The admin users list counts stories twice when they exist both on the server and in localStorage.
-- Inbound webhook has no signature check and echoes the saved message; inbound cleaning deletes the words "null" and "undefined".
-- Social previews read unpublished stories by slug.
+- Inbound cleaning deletes the words "null" and "undefined".
 - Broadcast email includes unsubscribed readers; the launch newsletter puts 50 recipients in one `to` field.
+- Unsubscribe links carry the plain email and `PATCH /api/subscribers/status/` is admin-only, so the public unsubscribe page does not work until Phase 3.
 - Gemini model order is unchanged; on 2026-11-28 the first two models hung, so topic analysis often exceeds the frontend's 25 s limit.
 
 ## Not verified
 
+Phase 1 was clicked through in the browser with a temporary sign-in bypass (removed afterwards); see section 5 of the audit for the list. Still not verified:
+
+- Real email delivery: nothing has been sent through Resend since the port. This is the mailing pass (audit Phase 2).
+
 - Google sign-in (needs a real Google account in the browser).
-- Password reset email (needs a real inbox; depends on Neon Auth's email provider settings).
+- Password reset and verification-code emails (need a real inbox; depend on Neon Auth's email provider settings).
 - Paystack checkout (no keys set locally).

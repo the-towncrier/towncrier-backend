@@ -61,6 +61,8 @@ TEMPLATES = [
 ]
 
 DATABASES = {"default": env.db("DATABASE_URL")}
+# Optional local Postgres for pytest only; much faster than a remote Neon branch.
+TEST_DATABASE_URL = env("TEST_DATABASE_URL", default="")
 DATABASES["default"]["CONN_MAX_AGE"] = env.int("DB_CONN_MAX_AGE", default=0)
 # Neon's pooler runs PgBouncer in transaction mode, which does not support server-side cursors.
 DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
@@ -85,11 +87,16 @@ GROQ_API_KEY = env("GROQ_API_KEY", default="")
 UNSPLASH_ACCESS_KEY = env("UNSPLASH_ACCESS_KEY", default="")
 RESEND_API_KEY = env("RESEND_API_KEY", default="")
 PAYSTACK_SECRET_KEY = env("PAYSTACK_SECRET_KEY", default="")
+RESEND_WEBHOOK_SECRET = env("RESEND_WEBHOOK_SECRET", default="")
+
+SUPER_ADMIN_EMAIL = env("SUPER_ADMIN_EMAIL", default="")
+SUPER_ADMIN_PASSWORD = env("SUPER_ADMIN_PASSWORD", default="")
 
 REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_AUTHENTICATION_CLASSES": ["apps.core.authentication.NeonJWTAuthentication"],
-    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.AllowAny"],
+    "DEFAULT_PERMISSION_CLASSES": ["apps.accounts.permissions.IsAdmin"],
+    "DEFAULT_THROTTLE_RATES": {"topic_analysis": "30/hour", "story_synthesis": "10/hour", "image_search": "60/hour"},
     "EXCEPTION_HANDLER": "apps.core.exceptions.exception_handler",
     "UNAUTHENTICATED_USER": None,
     "COERCE_DECIMAL_TO_STRING": False,

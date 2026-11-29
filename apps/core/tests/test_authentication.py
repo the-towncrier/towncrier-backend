@@ -6,7 +6,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 ME_URL = "/api/me/"
 
 
-def test_valid_token_authenticates(api_client, make_token):
+def test_valid_token_authenticates(db, api_client, make_token):
     api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {make_token()}")
 
     response = api_client.get(ME_URL)
@@ -14,7 +14,7 @@ def test_valid_token_authenticates(api_client, make_token):
     assert response.status_code == 200
 
 
-def test_small_clock_skew_is_tolerated(api_client, make_token):
+def test_small_clock_skew_is_tolerated(db, api_client, make_token):
     api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {make_token(iat=int(time.time()) + 10)}")
 
     response = api_client.get(ME_URL)

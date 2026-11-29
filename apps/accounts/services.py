@@ -1,35 +1,32 @@
-import hashlib
-
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
+from django.db.models import F
 from django.utils import timezone
 
 from apps.accounts import selectors
-from apps.accounts.exceptions import AdminAlreadyExistsError, InvalidAdminCredentialsError
+from apps.accounts.exceptions import AdminAlreadyExistsError
 from apps.accounts.models import Admin, Referral, UserProfile
+from apps.messaging import services as messaging
+from integrations import neon_auth
+
+REFERRAL_REWARD_TOKENS = 1
 
 
-def hash_admin_password(password: str) -> str:
-    return hashlib.sha256(password.strip().encode()).hexdigest()
-
-
-def authenticate_admin(*, email: str, password: str) -> Admin:
-    admin = Admin.objects.filter(email=email.strip().lower(), password_hash=hash_admin_password(password)).first()
-    if admin is None:
-        raise InvalidAdminCredentialsError
-    return admin
-
-
-def create_admin(*, email: str, password: str, name: str, role: str) -> Admin:
+def create_admin(*, email: str, name: str, role: str) -> Admin:
     try:
         with transaction.atomic():
-            return Admin.objects.create(
-                email=email.strip().lower(),
-                password_hash=hash_admin_password(password),
-                name=name.strip() or "Admin",
-                role=role,
-            )
+            return Admin.objects.create(email=email.strip().lower(), name=name.strip() or "Admin", role=role)
     except IntegrityError as exc:
         raise AdminAlreadyExistsError from exc
+
+
+def seed_super_admin(*, email: str, password: str, name: str) -> Admin:
+    email = email.strip().lower()
+    neon_auth.sign_up(email=email, password=password, name=name)
+    # Neon Auth lives in the same database; the seeded admin must not wait for a verification email.
+    with connection.cursor() as cursor:
+        cursor.execute('UPDATE neon_auth."user" SET "emailVerified" = true WHERE lower(email) = %s', [email])
+    admin, _ = Admin.objects.update_or_create(email=email, defaults={"name": name, "role": Admin.Role.SUPER_ADMIN})
+    return admin
 
 
 def update_admin_role(*, admin_id, role: str) -> Admin:
@@ -43,13 +40,46 @@ def delete_admin(*, admin_id) -> None:
     selectors.get_admin(admin_id=admin_id).delete()
 
 
-def sync_user_profile(*, user_id, email: str, **fields) -> UserProfile:
+def sync_user_profile(*, user_id, email: str, referred_by: str | None = None, **fields) -> UserProfile:
+    email = email.strip().lower()
     now = timezone.now()
-    profile, _ = UserProfile.objects.update_or_create(
-        id=user_id,
-        defaults={"email": email.strip().lower(), **fields, "last_active_at": now, "updated_at": now},
-    )
+    with transaction.atomic():
+        profile, created = UserProfile.objects.update_or_create(
+            id=user_id, defaults={"email": email, **fields, "last_active_at": now, "updated_at": now}
+        )
+        if created:
+            profile.referral_code = user_id.hex[:8].upper()
+            profile.referred_by = referred_by
+            profile.save(update_fields=["referral_code", "referred_by"])
+            referrer = _credit_referrer(profile=profile)
+    if created:
+        messaging.send_welcome_email(email=email, name=profile.name)
+        if referrer is not None:
+            messaging.send_referral_reward_email(
+                email=referrer.email,
+                name=referrer.name,
+                referral_code=referrer.referral_code,
+                tokens_awarded=REFERRAL_REWARD_TOKENS,
+                total_tokens=referrer.token_balance,
+            )
     return profile
+
+
+def _credit_referrer(*, profile: UserProfile) -> UserProfile | None:
+    code = (profile.referred_by or "").strip().upper()
+    referrer = selectors.get_profile_by_referral_code(referral_code=code) if code else None
+    if referrer is None or referrer.email == profile.email or selectors.is_email_referred(email=profile.email):
+        return None
+    UserProfile.objects.filter(id=referrer.id).update(token_balance=F("token_balance") + REFERRAL_REWARD_TOKENS)
+    Referral.objects.create(
+        referrer_code=code,
+        referrer_user_id=str(referrer.id),
+        referrer_email=referrer.email,
+        referred_email=profile.email,
+        tokens_awarded=REFERRAL_REWARD_TOKENS,
+    )
+    referrer.refresh_from_db(fields=["token_balance"])
+    return referrer
 
 
 def update_user_profile(*, user_id, **fields) -> UserProfile:
@@ -59,7 +89,3 @@ def update_user_profile(*, user_id, **fields) -> UserProfile:
     profile.updated_at = timezone.now()
     profile.save(update_fields=[*fields, "updated_at"])
     return profile
-
-
-def create_referral(**fields) -> Referral:
-    return Referral.objects.create(**fields)

@@ -18,6 +18,10 @@ class NeonUser:
 
     is_authenticated = True
 
+    @property
+    def pk(self) -> str:
+        return self.id
+
 
 @cache
 def get_jwks_client() -> jwt.PyJWKClient:

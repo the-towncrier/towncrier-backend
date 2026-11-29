@@ -39,7 +39,10 @@ Views are tested through HTTP with literal paths (`/api/me/`) because the URL is
 |---|---|
 | `api_client` | DRF `APIClient` |
 | `make_token(**claims)` | a signed Neon Auth-style JWT; override any claim, or `key=` to forge a signature |
-| `authenticated_client` | `api_client` already sending a valid Bearer token |
+| `authenticated_client` | a client signed in as a verified reader (`READER_ID`, not an admin) |
+| `admin_client` / `super_admin_client` | a client signed in as `ADMIN_EMAIL`, with an `admins` row of that role |
+| `sent_emails` | accepts every Resend send; call it to get the JSON payloads sent so far |
+| `clear_throttle_history` (autouse) | clears rate-limit counters between tests |
 | `neon_auth` (autouse) | JWKS replaced by a local key, so no test calls Neon Auth |
 | `integration_settings` (autouse) | fake provider keys and `SITE_URL=https://site.test` |
 | `block_outbound_http` (autouse) | any real outbound HTTP request fails the test |
@@ -49,6 +52,13 @@ Add a fixture to `conftest.py` only when two or more apps need it; otherwise kee
 
 ## Database
 
-- Tests run against a `test_<db>` database created on the Neon branch in `DATABASE_URL`, through the **direct** host (the pooler leaves sessions open; see `conftest.py`).
-- `--reuse-db` is on by default: the first run takes about a minute, later runs about 20 seconds. After changing models run `uv run pytest --create-db` once.
+- Tests run against a local Postgres 18 when `TEST_DATABASE_URL` is set (the full suite takes about 5 seconds). Start it once; it restarts with Docker:
+
+  ```sh
+  docker run -d --name towncrier-test-db --restart unless-stopped -e POSTGRES_USER=towncrier -e POSTGRES_PASSWORD=towncrier -e POSTGRES_DB=towncrier -p 5434:5432 postgres:18
+  ```
+
+- Without `TEST_DATABASE_URL`, tests create a `test_<db>` database on the Neon branch in `DATABASE_URL`, through the **direct** host (the pooler leaves sessions open; see `conftest.py`). This takes minutes because every query crosses the internet.
+- CI uses its own Postgres 18 service container.
+- `--reuse-db` is on by default. After changing models run `uv run pytest --create-db` once.
 - If a run is interrupted and the next one says the test database "already exists" or "is being accessed by other users", run with `--create-db`.

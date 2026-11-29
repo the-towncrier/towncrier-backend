@@ -4,12 +4,9 @@ from apps.stories.models import UserStory
 
 
 class UserStoryInputSerializer(serializers.ModelSerializer):
-    author_id = serializers.UUIDField(required=False, allow_null=True)
-
     class Meta:
         model = UserStory
         fields = (
-            "author_id",
             "author_name",
             "author_avatar",
             "title",

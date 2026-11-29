@@ -2,10 +2,12 @@ from django.shortcuts import render
 from django.views import View
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from apps.accounts import selectors as accounts_selectors
 from apps.stories import selectors, services
 from apps.stories.serializers import (
     SocialPreviewInputSerializer,
@@ -29,39 +31,62 @@ class UserStoryListView(APIView):
     def get(self, request):
         serializer = UserStoryListInputSerializer(data=request.query_params)
         serializer.is_valid(raise_exception=True)
-        stories = selectors.list_user_stories(**serializer.validated_data)
+        stories = selectors.list_user_stories(**_viewer(request), **serializer.validated_data)
         return Response(UserStoryOutputSerializer(stories, many=True).data)
 
 
 class UserStoryDetailView(APIView):
-    permission_classes = (AllowAny,)
+    def get_permissions(self):
+        return [AllowAny()] if self.request.method == "GET" else [IsAuthenticated()]
 
     @extend_schema(responses=UserStoryOutputSerializer)
     def get(self, request, slug):
-        return Response(UserStoryOutputSerializer(selectors.get_user_story(slug=slug)).data)
+        story = selectors.get_visible_user_story(slug=slug, **_viewer(request))
+        return Response(UserStoryOutputSerializer(story).data)
 
     @extend_schema(request=UserStoryInputSerializer, responses=UserStoryOutputSerializer)
     def put(self, request, slug):
         serializer = UserStoryInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        story = services.save_user_story(slug=slug, **serializer.validated_data)
+        story = services.save_user_story(
+            slug=slug,
+            user_id=request.user.id,
+            user_email=request.user.email,
+            user_name=request.user.name,
+            is_admin=accounts_selectors.is_admin(user=request.user),
+            **serializer.validated_data,
+        )
         return Response(UserStoryOutputSerializer(story).data)
 
     @extend_schema(request=UserStoryStatusInputSerializer, responses=UserStoryOutputSerializer)
     def patch(self, request, slug):
         serializer = UserStoryStatusInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        story = services.set_user_story_status(slug=slug, **serializer.validated_data)
+        story = services.set_user_story_status(
+            slug=slug,
+            user_id=request.user.id,
+            is_admin=accounts_selectors.is_admin(user=request.user),
+            **serializer.validated_data,
+        )
         return Response(UserStoryOutputSerializer(story).data)
 
     @extend_schema(responses={204: None})
     def delete(self, request, slug):
-        services.delete_user_story(slug=slug)
+        services.delete_user_story(
+            slug=slug, user_id=request.user.id, is_admin=accounts_selectors.is_admin(user=request.user)
+        )
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+def _viewer(request) -> dict:
+    user = request.user
+    return {"viewer_id": user.id if user else None, "is_admin": accounts_selectors.is_admin(user=user)}
+
+
 class TopicAnalysisView(APIView):
-    permission_classes = (AllowAny,)
+    permission_classes = (IsAuthenticated,)
+    throttle_classes = (ScopedRateThrottle,)
+    throttle_scope = "topic_analysis"
 
     @extend_schema(request=TopicAnalysisInputSerializer, responses=TopicAnalysisOutputSerializer)
     def post(self, request):
@@ -72,7 +97,9 @@ class TopicAnalysisView(APIView):
 
 
 class StorySynthesisView(APIView):
-    permission_classes = (AllowAny,)
+    permission_classes = (IsAuthenticated,)
+    throttle_classes = (ScopedRateThrottle,)
+    throttle_scope = "story_synthesis"
 
     @extend_schema(request=StorySynthesisInputSerializer, responses=StorySynthesisOutputSerializer)
     def post(self, request):
@@ -83,7 +110,9 @@ class StorySynthesisView(APIView):
 
 
 class StoryImageSearchView(APIView):
-    permission_classes = (AllowAny,)
+    permission_classes = (IsAuthenticated,)
+    throttle_classes = (ScopedRateThrottle,)
+    throttle_scope = "image_search"
 
     @extend_schema(parameters=[StoryImageSearchInputSerializer], responses=StoryImageSearchOutputSerializer)
     def get(self, request):

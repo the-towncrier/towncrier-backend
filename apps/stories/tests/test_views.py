@@ -3,7 +3,9 @@ import uuid
 
 import pytest
 
+from apps.accounts.models import UserProfile
 from apps.stories.models import UserStory
+from conftest import ADMIN_ID, READER_ID
 from integrations import gemini, groq, unsplash
 from integrations.exceptions import IntegrationError
 
@@ -25,27 +27,27 @@ def every_model_fails(monkeypatch):
     monkeypatch.setattr(groq, "chat_completion_text", fail)
 
 
-def test_topic_analysis_returns_the_analysis(api_client, gemini_returns):
+def test_topic_analysis_returns_the_analysis(authenticated_client, gemini_returns):
     gemini_returns('{"isValid": true, "canonicalTitle": "Festac 77"}')
 
-    response = api_client.post("/api/stories/topic-analysis/", {"topic": "Festac"}, format="json")
+    response = authenticated_client.post("/api/stories/topic-analysis/", {"topic": "Festac"}, format="json")
 
     assert response.status_code == 200
     assert response.json() == {"success": True, "analysis": {"isValid": True, "canonicalTitle": "Festac 77"}}
 
 
-def test_topic_analysis_requires_a_topic(api_client):
-    response = api_client.post("/api/stories/topic-analysis/", {}, format="json")
+def test_topic_analysis_requires_a_topic(authenticated_client):
+    response = authenticated_client.post("/api/stories/topic-analysis/", {}, format="json")
 
     assert response.status_code == 400
     assert response.json()["error"]["details"] == {"topic": ["This field is required."]}
 
 
-def test_story_synthesis_returns_the_story(api_client, gemini_returns):
+def test_story_synthesis_returns_the_story(authenticated_client, gemini_returns):
     story = {"title": "Festac", "chapters": [{"title": "One", "body": "Text"}]}
     gemini_returns(json.dumps(story))
 
-    response = api_client.post(
+    response = authenticated_client.post(
         "/api/stories/synthesis/", {"topic": "Festac", "context_extract": "Notes"}, format="json"
     )
 
@@ -54,48 +56,48 @@ def test_story_synthesis_returns_the_story(api_client, gemini_returns):
 
 
 @pytest.mark.usefixtures("every_model_fails")
-def test_story_synthesis_failure_is_a_502(api_client, monkeypatch):
+def test_story_synthesis_failure_is_a_502(authenticated_client, monkeypatch):
     monkeypatch.setattr("apps.stories.services.time.sleep", lambda _seconds: None)
 
-    response = api_client.post("/api/stories/synthesis/", {"topic": "Festac"}, format="json")
+    response = authenticated_client.post("/api/stories/synthesis/", {"topic": "Festac"}, format="json")
 
     assert response.status_code == 502
     assert response.json()["error"]["code"] == "story_generation_failed"
 
 
-def test_image_search_returns_results(api_client, monkeypatch):
+def test_image_search_returns_results(authenticated_client, monkeypatch):
     calls = []
     monkeypatch.setattr(unsplash, "search_photos", lambda **kwargs: calls.append(kwargs) or [{"id": "a"}])
 
-    response = api_client.get("/api/stories/images/", {"query": "lagos", "max_results": 2})
+    response = authenticated_client.get("/api/stories/images/", {"query": "lagos", "max_results": 2})
 
     assert response.status_code == 200
     assert response.json() == {"results": [{"id": "a"}]}
     assert calls == [{"query": "lagos", "per_page": 2}]
 
 
-def test_image_search_defaults_to_four_results(api_client, monkeypatch):
+def test_image_search_defaults_to_four_results(authenticated_client, monkeypatch):
     calls = []
     monkeypatch.setattr(unsplash, "search_photos", lambda **kwargs: calls.append(kwargs) or [])
 
-    api_client.get("/api/stories/images/", {"query": "lagos"})
+    authenticated_client.get("/api/stories/images/", {"query": "lagos"})
 
     assert calls[0]["per_page"] == 4
 
 
-def test_image_search_requires_a_query(api_client):
-    response = api_client.get("/api/stories/images/")
+def test_image_search_requires_a_query(authenticated_client):
+    response = authenticated_client.get("/api/stories/images/")
 
     assert response.status_code == 400
 
 
-def test_image_search_upstream_failure_is_a_502(api_client, monkeypatch):
+def test_image_search_upstream_failure_is_a_502(authenticated_client, monkeypatch):
     def fail(**kwargs):
         raise IntegrationError(upstream_status=403)
 
     monkeypatch.setattr(unsplash, "search_photos", fail)
 
-    response = api_client.get("/api/stories/images/", {"query": "lagos"})
+    response = authenticated_client.get("/api/stories/images/", {"query": "lagos"})
 
     assert response.status_code == 502
 
@@ -107,6 +109,7 @@ def test_social_preview_renders_escaped_meta_tags(client):
         title='Fela <"Shrine">',
         prompt="Afrobeat & Lagos",
         slug="fela",
+        is_published=True,
     )
 
     response = client.get("/api/stories/social-preview/", {"slug": "fela"})
@@ -119,6 +122,43 @@ def test_social_preview_renders_escaped_meta_tags(client):
     assert '<meta property="og:description" content="Afrobeat &amp; Lagos"' in html
     assert '<meta property="og:type" content="article"' in html
     assert '<link rel="canonical" href="https://site.test/story/fela"' in html
+
+
+@pytest.mark.django_db
+def test_social_preview_never_shows_an_unpublished_story(client):
+    UserStory.objects.create(author_id=uuid.uuid4(), title="Secret draft", prompt="p", slug="draft")
+
+    html = client.get("/api/stories/social-preview/", {"slug": "draft"}).content.decode()
+
+    assert "Secret draft" not in html
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [("post", "/api/stories/topic-analysis/"), ("post", "/api/stories/synthesis/"), ("get", "/api/stories/images/")],
+)
+def test_ai_and_image_endpoints_need_sign_in(api_client, method, path):
+    assert getattr(api_client, method)(path, {}).status_code == 401
+
+
+def test_story_synthesis_is_limited_to_ten_an_hour(authenticated_client, gemini_returns):
+    gemini_returns(json.dumps({"title": "T", "chapters": [{"title": "One"}]}))
+
+    statuses = [
+        authenticated_client.post("/api/stories/synthesis/", {"topic": "T"}, format="json").status_code
+        for _ in range(11)
+    ]
+
+    assert statuses == [200] * 10 + [429]
+
+
+def test_topic_analysis_is_limited_per_user(authenticated_client, admin_client, gemini_returns):
+    gemini_returns('{"isValid": true}')
+    for _ in range(30):
+        authenticated_client.post("/api/stories/topic-analysis/", {"topic": "T"}, format="json")
+
+    assert authenticated_client.post("/api/stories/topic-analysis/", {"topic": "T"}, format="json").status_code == 429
+    assert admin_client.post("/api/stories/topic-analysis/", {"topic": "T"}, format="json").status_code == 200
 
 
 @pytest.mark.django_db
@@ -135,7 +175,6 @@ def test_sitemap_renders_xml(client):
 
 def story_payload(**overrides):
     return {
-        "author_id": str(uuid.uuid4()),
         "title": "Zuma Rock",
         "prompt": "A giant face in the stone",
         "author_name": "Ada",
@@ -143,79 +182,152 @@ def story_payload(**overrides):
         "cover_image": "/images/zuma.jpg",
         "is_published": False,
         "is_archived": False,
-        "content": {"story": {"title": "Zuma Rock", "status": "draft"}, "script": None},
+        "content": {"story": {"title": "Zuma Rock", "status": "draft", "chapters": [{"title": "Origins"}]}},
         **overrides,
     }
 
 
-@pytest.mark.django_db
-def test_save_user_story_creates_then_updates_by_slug(api_client):
-    created = api_client.put("/api/user-stories/zuma-rock/", story_payload(), format="json")
-    updated = api_client.put("/api/user-stories/zuma-rock/", story_payload(title="Zuma"), format="json")
+def editorial_payload(**overrides):
+    return story_payload(content={"story": {"title": "Zuma Rock", "isEditorial": True}}, **overrides)
 
-    assert created.status_code == 200
+
+def make_story(slug, author_id=None, **fields):
+    return UserStory.objects.create(author_id=author_id or uuid.uuid4(), title=slug, prompt="p", slug=slug, **fields)
+
+
+def test_saving_a_story_needs_sign_in(api_client):
+    assert api_client.put("/api/user-stories/zuma-rock/", story_payload(), format="json").status_code == 401
+
+
+def test_a_new_story_belongs_to_the_caller_whatever_the_body_says(authenticated_client, sent_emails):
+    response = authenticated_client.put(
+        "/api/user-stories/zuma-rock/", story_payload(author_id=str(uuid.uuid4())), format="json"
+    )
+
+    assert response.status_code == 200
+    assert str(UserStory.objects.get().author_id) == READER_ID
+
+
+def test_save_user_story_creates_then_updates_by_slug(authenticated_client, sent_emails):
+    authenticated_client.put("/api/user-stories/zuma-rock/", story_payload(), format="json")
+    updated = authenticated_client.put("/api/user-stories/zuma-rock/", story_payload(title="Zuma"), format="json")
+
     assert updated.json()["title"] == "Zuma"
     assert UserStory.objects.get().slug == "zuma-rock"
 
 
-@pytest.mark.django_db
-def test_save_user_story_without_author_fails_like_before(api_client):
-    response = api_client.put("/api/user-stories/editorial/", story_payload(author_id=None), format="json")
+def test_a_new_studio_story_emails_its_author_once(authenticated_client, sent_emails):
+    UserProfile.objects.create(id=READER_ID, email="reader@example.com", token_balance=4)
 
-    assert response.status_code == 400
-    assert response.json()["error"]["code"] == "story_author_required"
+    authenticated_client.put("/api/user-stories/zuma-rock/", story_payload(), format="json")
+    authenticated_client.put("/api/user-stories/zuma-rock/", story_payload(), format="json")
+
+    [email] = sent_emails()
+    assert email["to"] == ["reader@example.com"]
+    assert email["subject"] == "Your story is ready. Hot off the drum."
+    assert "Origins" in email["html"]
+    assert "https://site.test/story/zuma-rock" in email["html"]
+
+
+def test_overwriting_someone_elses_story_is_forbidden(authenticated_client):
+    make_story("zuma-rock")
+
+    response = authenticated_client.put("/api/user-stories/zuma-rock/", story_payload(), format="json")
+
+    assert response.status_code == 403
+
+
+def test_readers_cannot_create_editorial_stories(authenticated_client):
+    response = authenticated_client.put("/api/user-stories/zuma-rock/", editorial_payload(), format="json")
+
+    assert response.status_code == 403
     assert not UserStory.objects.exists()
 
 
-@pytest.mark.django_db
-def test_list_user_stories_newest_update_first_and_by_author(api_client):
-    author_id = uuid.uuid4()
-    UserStory.objects.create(author_id=author_id, title="Mine", prompt="p", slug="mine")
-    UserStory.objects.create(author_id=uuid.uuid4(), title="Theirs", prompt="p", slug="theirs")
+def test_admin_saves_editorial_stories_as_themselves_without_emailing(admin_client):
+    response = admin_client.put("/api/user-stories/zuma-rock/", editorial_payload(), format="json")
 
-    everything = api_client.get("/api/user-stories/").json()
-    mine = api_client.get("/api/user-stories/", {"author_id": str(author_id)}).json()
+    assert response.status_code == 200
+    assert str(UserStory.objects.get().author_id) == ADMIN_ID
 
-    assert [row["slug"] for row in everything] == ["theirs", "mine"]
+
+def test_admin_edits_keep_the_original_author(admin_client):
+    story = make_story("zuma-rock")
+
+    admin_client.put("/api/user-stories/zuma-rock/", story_payload(title="Edited"), format="json")
+
+    assert UserStory.objects.get().author_id == story.author_id
+
+
+def test_public_story_list_shows_published_and_editorial_rows_only(db, api_client):
+    make_story("published", is_published=True)
+    make_story("draft")
+    make_story("editorial-draft", content={"story": {"isEditorial": True}})
+
+    slugs = {row["slug"] for row in api_client.get("/api/user-stories/").json()}
+
+    assert slugs == {"published", "editorial-draft"}
+
+
+def test_authors_also_see_their_own_drafts(authenticated_client):
+    make_story("mine", author_id=READER_ID)
+    make_story("theirs")
+
+    mine = authenticated_client.get("/api/user-stories/", {"author_id": READER_ID}).json()
+    everything = authenticated_client.get("/api/user-stories/").json()
+
     assert [row["slug"] for row in mine] == ["mine"]
+    assert [row["slug"] for row in everything] == ["mine"]
 
 
-@pytest.mark.django_db
-def test_get_user_story_by_slug(api_client):
-    UserStory.objects.create(author_id=uuid.uuid4(), title="Zuma", prompt="p", slug="zuma")
+def test_admins_see_every_story_newest_update_first(admin_client):
+    make_story("first")
+    make_story("second")
 
-    assert api_client.get("/api/user-stories/zuma/").json()["title"] == "Zuma"
+    assert [row["slug"] for row in admin_client.get("/api/user-stories/").json()] == ["second", "first"]
+
+
+def test_get_user_story_by_slug_hides_other_peoples_drafts(api_client, authenticated_client):
+    make_story("zuma", is_published=True)
+    make_story("draft")
+    make_story("my-draft", author_id=READER_ID)
+
+    assert api_client.get("/api/user-stories/zuma/").json()["title"] == "zuma"
+    assert api_client.get("/api/user-stories/draft/").status_code == 404
     assert api_client.get("/api/user-stories/missing/").status_code == 404
+    assert authenticated_client.get("/api/user-stories/my-draft/").status_code == 200
 
 
-@pytest.mark.django_db
-def test_set_user_story_status_updates_flag_and_content(api_client):
-    UserStory.objects.create(
-        author_id=uuid.uuid4(), title="Zuma", prompt="p", slug="zuma", content={"story": {"status": "draft"}}
-    )
+def test_set_user_story_status_updates_flag_and_content(authenticated_client):
+    make_story("zuma", author_id=READER_ID, content={"story": {"status": "draft"}})
 
-    response = api_client.patch("/api/user-stories/zuma/", {"status": "published"}, format="json")
+    response = authenticated_client.patch("/api/user-stories/zuma/", {"status": "published"}, format="json")
 
     assert response.status_code == 200
     assert response.json()["is_published"] is True
     assert response.json()["content"]["story"]["status"] == "published"
 
 
-@pytest.mark.django_db
-def test_unpublishing_marks_the_story_in_research(api_client):
-    UserStory.objects.create(
-        author_id=uuid.uuid4(), title="Z", prompt="p", slug="z", is_published=True, content={"story": {}}
-    )
+def test_unpublishing_marks_the_story_in_research(admin_client):
+    make_story("z", is_published=True, content={"story": {}})
 
-    response = api_client.patch("/api/user-stories/z/", {"status": "draft"}, format="json")
+    response = admin_client.patch("/api/user-stories/z/", {"status": "draft"}, format="json")
 
     assert response.json()["is_published"] is False
     assert response.json()["content"]["story"]["status"] == "in-research"
 
 
-@pytest.mark.django_db
-def test_delete_user_story(api_client):
-    UserStory.objects.create(author_id=uuid.uuid4(), title="Z", prompt="p", slug="z")
+def test_delete_user_story(authenticated_client):
+    make_story("z", author_id=READER_ID)
 
-    assert api_client.delete("/api/user-stories/z/").status_code == 204
+    assert authenticated_client.delete("/api/user-stories/z/").status_code == 204
     assert not UserStory.objects.exists()
+
+
+@pytest.mark.parametrize("method", ["patch", "delete"])
+def test_changing_someone_elses_story_is_forbidden(authenticated_client, method):
+    make_story("z", is_published=True)
+
+    response = getattr(authenticated_client, method)("/api/user-stories/z/", {"status": "draft"}, format="json")
+
+    assert response.status_code == 403

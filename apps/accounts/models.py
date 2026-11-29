@@ -10,7 +10,6 @@ class Admin(BaseModel):
         ADMIN = "admin", "Admin"
 
     email = models.TextField(unique=True)
-    password_hash = models.TextField()
     name = models.TextField(null=True, blank=True, default="Admin")
     role = models.TextField(choices=Role.choices, default=Role.ADMIN)
 

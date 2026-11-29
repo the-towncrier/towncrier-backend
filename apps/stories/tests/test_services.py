@@ -157,6 +157,7 @@ def test_social_preview_for_a_user_story():
         slug="zuma-rock",
         cover_image="/images/zuma.jpg",
         content={"story": {"hook": "A giant face in the stone."}},
+        is_published=True,
     )
 
     preview = services.build_social_preview(slug="zuma-rock")

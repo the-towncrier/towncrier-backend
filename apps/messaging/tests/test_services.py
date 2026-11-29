@@ -1,7 +1,8 @@
+import httpx
 import pytest
 
 from apps.messaging import services
-from apps.messaging.models import InboxMessage
+from apps.messaging.models import InboxMessage, OutboxEmail
 from integrations.exceptions import IntegrationError
 
 
@@ -127,3 +128,13 @@ def test_inbound_email_is_saved_even_when_fetching_the_body_fails(monkeypatch):
 
     assert message.content == "(empty email body)"
     assert message.sender_email == "reader@example.com"
+
+
+@pytest.mark.django_db
+def test_an_automatic_email_that_fails_is_logged_as_failed_without_raising(mock_http):
+    mock_http(lambda request: httpx.Response(500, json={"message": "down"}))
+
+    outbox = services.send_welcome_email(email="a@b.co", name="Ada")
+
+    assert outbox.status == "failed"
+    assert OutboxEmail.objects.get().recipient_email == "a@b.co"
