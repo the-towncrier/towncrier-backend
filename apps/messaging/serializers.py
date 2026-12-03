@@ -24,7 +24,7 @@ OUTBOX_FIELDS = (
     "template_name",
     "category",
     "status",
-    "resend_id",
+    "provider_message_id",
     "body_preview",
 )
 
@@ -46,13 +46,6 @@ class EmailOutputSerializer(serializers.Serializer):
     id = serializers.CharField()
 
 
-class InboundEmailEventInputSerializer(serializers.Serializer):
-    def to_internal_value(self, data):
-        if not isinstance(data, dict):
-            raise serializers.ValidationError({"non_field_errors": ["Expected a JSON object."]})
-        return data
-
-
 class InboxMessageInputSerializer(serializers.ModelSerializer):
     id = serializers.UUIDField(required=False)
 
@@ -71,12 +64,6 @@ class InboxMessageOutputSerializer(serializers.ModelSerializer):
     class Meta:
         model = InboxMessage
         fields = (*INBOX_FIELDS, "created_at")
-
-
-class InboundEmailOutputSerializer(serializers.Serializer):
-    success = serializers.BooleanField()
-    message = serializers.CharField()
-    record = InboxMessageOutputSerializer()
 
 
 class OutboxEmailInputSerializer(serializers.ModelSerializer):

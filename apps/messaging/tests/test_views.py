@@ -1,21 +1,14 @@
 import base64
-import hashlib
-import hmac
-import json
-import time
 import uuid
 
 import pytest
 
 from apps.messaging.models import InboxMessage, OutboxEmail
-from integrations import resend
-from integrations.exceptions import IntegrationError
+
+BASIC_AUTH = "Basic " + base64.b64encode(b"hook:secret").decode()
 
 
-def test_send_email_returns_the_resend_id(admin_client, monkeypatch):
-    payloads = []
-    monkeypatch.setattr(resend, "send_email", lambda *, payload: payloads.append(payload) or {"id": "e1"})
-
+def test_send_email_returns_the_provider_id(admin_client, sent_emails):
     response = admin_client.post(
         "/api/emails/",
         {"from": "Ed <ed@thetowncrier.fyi>", "to": ["a@b.co"], "subject": "Hi", "html": "<p>Hi</p>"},
@@ -23,8 +16,8 @@ def test_send_email_returns_the_resend_id(admin_client, monkeypatch):
     )
 
     assert response.status_code == 200
-    assert response.json() == {"id": "e1"}
-    assert payloads[0]["from"] == "Ed <ed@thetowncrier.fyi>"
+    assert response.json() == {"id": "0"}
+    assert sent_emails()[0]["from"] == "Ed <info@thetowncrier.fyi>"
 
 
 def test_send_email_validates_input(admin_client):
@@ -34,56 +27,77 @@ def test_send_email_validates_input(admin_client):
     assert set(response.json()["error"]["details"]) == {"to", "html"}
 
 
-def test_send_email_failure_carries_the_resend_message(admin_client, monkeypatch):
-    def fail(*, payload):
-        raise IntegrationError("Invalid `to` field.", upstream_status=422)
+def brevo_inbound(**headers):
+    headers = {
+        "Message-ID": "<m1@example.com>",
+        "From": "Ada <ada@example.com>",
+        "To": "inbox@reply.thetowncrier.fyi",
+        "Subject": "Hi",
+        **headers,
+    }
+    return {
+        "items": [
+            {
+                "Uuid": ["u1"],
+                "Headers": headers,
+                "RawTextBody": "Hello\n\n> quoted",
+                "ExtractedMarkdownMessage": "Hello",
+            }
+        ]
+    }
 
-    monkeypatch.setattr(resend, "send_email", fail)
 
-    response = admin_client.post("/api/emails/", {"to": ["x"], "subject": "Hi", "html": "x"}, format="json")
-
-    assert response.status_code == 502
-    assert response.json()["error"]["message"] == "Invalid `to` field."
-
-
-WEBHOOK_KEY = b"webhook-signing-key"
-
-
-@pytest.fixture(autouse=True)
-def webhook_secret(settings):
-    settings.RESEND_WEBHOOK_SECRET = "whsec_" + base64.b64encode(WEBHOOK_KEY).decode()
-
-
-def post_webhook(api_client, payload, *, key=WEBHOOK_KEY, timestamp=None):
-    body = json.dumps(payload)
-    message_id = "msg_1"
-    timestamp = str(timestamp or int(time.time()))
-    digest = hmac.new(key, f"{message_id}.{timestamp}.{body}".encode(), hashlib.sha256).digest()
-    return api_client.post(
-        "/api/webhooks/resend/inbound/",
-        body,
-        content_type="application/json",
-        HTTP_SVIX_ID=message_id,
-        HTTP_SVIX_TIMESTAMP=timestamp,
-        HTTP_SVIX_SIGNATURE=f"v1,{base64.b64encode(digest).decode()}",
-    )
+def post_webhook(api_client, path, payload, *, auth=BASIC_AUTH):
+    extra = {"HTTP_AUTHORIZATION": auth} if auth else {}
+    return api_client.post(f"/anymail/brevo/{path}/", payload, format="json", **extra)
 
 
 @pytest.mark.django_db
-def test_inbound_webhook_saves_the_message(api_client):
-    response = post_webhook(api_client, {"data": {"from": "Ada <ada@example.com>", "subject": "Hi", "text": "Hello"}})
+def test_inbound_webhook_saves_the_reply_once(api_client):
+    first = post_webhook(api_client, "inbound", brevo_inbound())
+    retry = post_webhook(api_client, "inbound", brevo_inbound())
+
+    assert first.status_code == retry.status_code == 200
+    message = InboxMessage.objects.get()
+    assert message.sender_email == "ada@example.com"
+    assert message.content == "Hello"
+    assert message.provider_message_id == "<m1@example.com>"
+
+
+@pytest.mark.django_db
+def test_tracking_webhook_marks_the_outbox_email_delivered(api_client):
+    email = OutboxEmail.objects.create(
+        recipient_email="a@b.co", subject="s", template_id="t", provider_message_id="<m1>"
+    )
+
+    response = post_webhook(
+        api_client, "tracking", {"event": "delivered", "message-id": "<m1>", "email": "a@b.co", "ts_epoch": 1}
+    )
 
     assert response.status_code == 200
-    body = response.json()
-    assert body["success"] is True
-    assert body["message"] == "Inbound email received and saved to inbox_messages"
-    assert body["record"]["sender_email"] == "ada@example.com"
+    email.refresh_from_db()
+    assert email.status == "delivered"
 
 
-def test_inbound_webhook_rejects_non_object_bodies(api_client):
-    response = post_webhook(api_client, [1, 2])
+@pytest.mark.django_db
+@pytest.mark.parametrize("auth", [None, "Basic " + base64.b64encode(b"hook:wrong").decode()], ids=["none", "wrong"])
+@pytest.mark.parametrize("path", ["inbound", "tracking"])
+def test_webhooks_reject_missing_or_wrong_credentials(api_client, auth, path):
+    response = post_webhook(api_client, path, brevo_inbound(), auth=auth)
 
     assert response.status_code == 400
+    assert not InboxMessage.objects.exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.filterwarnings("ignore::anymail.exceptions.AnymailInsecureWebhookWarning")
+def test_webhooks_refuse_everything_without_a_secret(api_client, settings):
+    settings.ANYMAIL = {"BREVO_API_KEY": "test-brevo-key"}
+
+    response = post_webhook(api_client, "inbound", brevo_inbound(), auth=None)
+
+    assert response.status_code == 400
+    assert not InboxMessage.objects.exists()
 
 
 @pytest.mark.django_db
@@ -168,14 +182,14 @@ def test_record_and_list_outbox_emails(admin_client):
             "template_name": "Welcome",
             "category": "dispatch",
             "status": "delivered",
-            "resend_id": "e1",
+            "provider_message_id": "e1",
             "body_preview": "Hello",
         },
         format="json",
     )
 
     assert response.status_code == 201
-    assert [row["resend_id"] for row in admin_client.get("/api/outbox/").json()] == ["e1"]
+    assert [row["provider_message_id"] for row in admin_client.get("/api/outbox/").json()] == ["e1"]
 
 
 @pytest.mark.django_db
@@ -196,35 +210,6 @@ def test_delete_one_and_all_outbox_emails(admin_client):
     assert OutboxEmail.objects.count() == 1
     assert admin_client.delete("/api/outbox/").status_code == 204
     assert not OutboxEmail.objects.exists()
-
-
-@pytest.mark.django_db
-def test_inbound_webhook_rejects_a_bad_signature(api_client):
-    response = post_webhook(api_client, {"data": {"text": "forged"}}, key=b"wrong-key")
-
-    assert response.status_code == 401
-    assert not InboxMessage.objects.exists()
-
-
-@pytest.mark.django_db
-def test_inbound_webhook_rejects_an_old_timestamp(api_client):
-    response = post_webhook(api_client, {"data": {"text": "replayed"}}, timestamp=int(time.time()) - 600)
-
-    assert response.status_code == 401
-
-
-@pytest.mark.django_db
-def test_inbound_webhook_rejects_unsigned_requests(api_client):
-    response = api_client.post("/api/webhooks/resend/inbound/", {"data": {"text": "x"}}, format="json")
-
-    assert response.status_code == 401
-
-
-@pytest.mark.django_db
-def test_inbound_webhook_fails_closed_without_a_secret(api_client, settings):
-    settings.RESEND_WEBHOOK_SECRET = ""
-
-    assert post_webhook(api_client, {"data": {"text": "x"}}).status_code == 500
 
 
 @pytest.mark.parametrize(

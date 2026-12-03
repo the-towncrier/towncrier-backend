@@ -41,10 +41,10 @@ Views are tested through HTTP with literal paths (`/api/me/`) because the URL is
 | `make_token(**claims)` | a signed Neon Auth-style JWT; override any claim, or `key=` to forge a signature |
 | `authenticated_client` | a client signed in as a verified reader (`READER_ID`, not an admin) |
 | `admin_client` / `super_admin_client` | a client signed in as `ADMIN_EMAIL`, with an `admins` row of that role |
-| `sent_emails` | accepts every Resend send; call it to get the JSON payloads sent so far |
+| `sent_emails` | call it to get every email sent so far as dicts (`from`, `to`, `reply_to`, `subject`, `text`, `html`, `attachments`); emails go to Anymail's test backend |
 | `clear_throttle_history` (autouse) | clears rate-limit counters between tests |
 | `neon_auth` (autouse) | JWKS replaced by a local key, so no test calls Neon Auth |
-| `integration_settings` (autouse) | fake provider keys and `SITE_URL=https://site.test` |
+| `integration_settings` (autouse) | fake provider keys, Anymail's test email backend, webhook secret `hook:secret`, and `SITE_URL=https://site.test` |
 | `block_outbound_http` (autouse) | any real outbound HTTP request fails the test |
 | `mock_http(handler)` | routes outbound HTTP to `handler(request) -> httpx.Response`; returns the recorded requests |
 

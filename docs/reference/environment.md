@@ -18,9 +18,11 @@ Read in `config/settings.py` via django-environ. Locally they come from `.env` (
 | `GEMINI_API_KEY` | for AI | empty | Gemini. Secret. |
 | `GROQ_API_KEY` | no | empty | Groq fallback for Gemini; skipped when empty. Secret. |
 | `UNSPLASH_ACCESS_KEY` | for images | empty | Unsplash photo search. Secret. |
-| `RESEND_API_KEY` | for email | empty | Sending and fetching inbound email. Secret. |
+| `BREVO_API_KEY` | for email | empty | Brevo v3 API key (`xkeysib-…`, not an SMTP key). Sending, and fetching inbound attachments. Secret. |
+| `BREVO_SENDER_NAME` | no | `The Towncrier` | Display name when a caller gives none. |
+| `BREVO_SENDER_EMAIL` | no | `info@thetowncrier.fyi` | The one mailbox every email is sent from. Must be a real mailbox on the authenticated domain. |
 | `PAYSTACK_SECRET_KEY` | no | empty | Live refunds; when empty, billing actions are recorded only. Secret. |
-| `RESEND_WEBHOOK_SECRET` | for inbound email | empty | Resend webhook signing secret (`whsec_…`). Without it the inbound webhook refuses every request. Secret. |
+| `ANYMAIL_WEBHOOK_SECRET` | for webhooks | empty | `user:password` that Brevo sends as basic auth (`https://user:password@host/anymail/brevo/…`). Without it the tracking and inbound webhooks refuse every request. Secret. |
 | `SUPER_ADMIN_EMAIL` / `SUPER_ADMIN_PASSWORD` | for seeding | empty | Read only by `manage.py seed_super_admin`. Secret. |
 | `LOG_LEVEL` | no | `INFO` | Root log level. |
 | `PORT` | no | `8000` | Port gunicorn binds to (set by Cloud Run). |

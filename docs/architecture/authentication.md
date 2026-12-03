@@ -33,7 +33,7 @@ The default permission is `IsAdmin`, so a view that forgets to declare one is cl
 
 Owner means the token's `sub` equals the row's id (`UserProfile.id`, `UserStory.author_id`).
 
-The inbound Resend webhook takes no user token; it requires a valid Svix signature made with `RESEND_WEBHOOK_SECRET`.
+The Brevo webhooks (`/anymail/brevo/tracking/` and `/anymail/brevo/inbound/`) take no user token. Brevo does not sign webhooks, so they require HTTP basic auth matching `ANYMAIL_WEBHOOK_SECRET`, and refuse everything while it is unset.
 
 ## Admins
 

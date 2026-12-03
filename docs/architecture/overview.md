@@ -10,7 +10,7 @@
 | Authentication | Neon Auth (managed Better Auth) | Neon, per branch | see [authentication.md](authentication.md) |
 | Background work | Cloud Tasks / Cloud Scheduler (planned, not built) | GCP | |
 
-External services used by the product: Gemini and Groq (AI story writing), Unsplash and Wikimedia (images), Resend (email in and out), Paystack (payments). They are reached only through `integrations/` (see [backend-structure.md](backend-structure.md)).
+External services used by the product: Gemini and Groq (AI story writing), Unsplash and Wikimedia (images), Brevo (email in and out, through django-anymail), Paystack (payments). They are reached only through `integrations/`, except email, which uses Django's mail API with Anymail ([decision 0007](../decisions/0007-brevo-through-anymail.md)) (see [backend-structure.md](backend-structure.md)).
 
 ## Request flow
 

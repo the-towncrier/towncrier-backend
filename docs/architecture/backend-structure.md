@@ -12,11 +12,11 @@ apps/
   subscribers/     newsletter subscribers
   payments/        story requests, donations, refunds
   stories/         user stories, AI story generation, image search, social previews, sitemap
-  messaging/       inbox, outbox, sending email, inbound email webhook
+  messaging/       inbox, outbox, sending email; receivers.py handles the Brevo webhooks (Anymail signals)
 integrations/      outbound HTTP clients, one module per provider
   http.py          the only place that performs HTTP (timeouts, error translation, test seam)
   exceptions.py    IntegrationError (502), IntegrationNotConfiguredError (500)
-  <provider>.py    gemini, groq, unsplash, resend, paystack
+  <provider>.py    gemini, groq, unsplash, paystack (email goes through Anymail, see decision 0007)
   tests/
 conftest.py        project-wide pytest fixtures
 docs/              this documentation

@@ -1,32 +1,30 @@
 import base64
-import hashlib
-import hmac
 import logging
 import re
-import time
+from email.utils import formataddr, parseaddr
 from urllib.parse import quote
 
+from anymail.exceptions import AnymailConfigurationError, AnymailError
 from django.conf import settings
+from django.core.mail import EmailMultiAlternatives
 from django.template.loader import render_to_string
 
 from apps.messaging import selectors
-from apps.messaging.exceptions import InvalidWebhookSignatureError
 from apps.messaging.models import InboxMessage, OutboxEmail
-from integrations import resend
+from integrations import brevo
 from integrations.exceptions import IntegrationError, IntegrationNotConfiguredError
 
 logger = logging.getLogger(__name__)
 
-VERIFIED_DOMAIN = "thetowncrier.fyi"
-DEFAULT_SENDER = f"Towncrier Editorial <dispatch@{VERIFIED_DOMAIN}>"
-UNVERIFIED_DOMAINS = re.compile(r"@(towncrier\.ng|resend\.dev)", re.IGNORECASE)
-WELCOME_SENDER = f"Gangan at Towncrier <hello@{VERIFIED_DOMAIN}>"
-REPLY_TO = f"inbox@{VERIFIED_DOMAIN}"
+WELCOME_SENDER_NAME = "Gangan from The Towncrier"
+# Replies land on the reply subdomain, whose MX points at Brevo's inbound parser; the root domain stays on Zoho.
+REPLY_DOMAIN = "reply.thetowncrier.fyi"
+REPLY_TO = f"inbox@{REPLY_DOMAIN}"
+TRACKING_WEBHOOK_NAME = "Towncrier delivery status"
+INBOUND_WEBHOOK_NAME = "Towncrier inbound replies"
+TRACKING_EVENTS = ["delivered", "hardBounce", "softBounce", "blocked", "invalid"]
 BODY_PREVIEW_LENGTH = 3000
-WEBHOOK_TOLERANCE_SECONDS = 300
-DEFAULT_INBOUND_SENDER = "Reader <reader@example.com>"
-DEFAULT_INBOUND_RECIPIENT = f"inbox@{VERIFIED_DOMAIN}"
-NAMED_ADDRESS = re.compile(r"^(.*?)\s*<(.+?)>$")
+DEFAULT_INBOUND_RECIPIENT = REPLY_TO
 
 HTML_ENTITIES = [
     (re.compile(r"&nbsp;?", re.IGNORECASE), " "),
@@ -80,79 +78,93 @@ def send_email(
     reply_to: str | None = None,
     attachments: list[dict] | None = None,
 ) -> dict:
-    payload = {"from": _verified_sender(sender), "to": to, "subject": subject, "html": html}
-    if reply_to:
-        payload["reply_to"] = reply_to
-    if attachments:
-        payload["attachments"] = attachments
-    return resend.send_email(payload=payload)
+    """Send through Brevo (Anymail). Attachments are {"filename", "content": base64}, as the admin console sends."""
+    message = EmailMultiAlternatives(
+        subject=subject,
+        body=_email_body_text(text="", html=html),
+        from_email=_sender(sender),
+        to=to,
+        reply_to=[reply_to or REPLY_TO],
+    )
+    message.attach_alternative(html, "text/html")
+    for attachment in attachments or []:
+        message.attach(attachment.get("filename") or "attachment", base64.b64decode(attachment.get("content") or ""))
+    try:
+        message.send()
+    except AnymailConfigurationError as exc:
+        raise IntegrationNotConfiguredError("Email sending is not configured on the server") from exc
+    except AnymailError as exc:
+        raise IntegrationError(str(exc).splitlines()[0] or "The email provider refused the message.") from exc
+    return {"id": message.anymail_status.message_id}
 
 
-def verify_resend_webhook(*, headers, body: bytes) -> None:
-    """Resend signs webhooks with Svix: base64 HMAC-SHA256 of "{id}.{timestamp}.{body}"."""
-    if not settings.RESEND_WEBHOOK_SECRET:
-        raise IntegrationNotConfiguredError("RESEND_WEBHOOK_SECRET is not configured on the server")
-    message_id = headers.get("svix-id", "")
-    timestamp = headers.get("svix-timestamp", "")
-    if not message_id or not timestamp.isdigit() or abs(time.time() - int(timestamp)) > WEBHOOK_TOLERANCE_SECONDS:
-        raise InvalidWebhookSignatureError
-    key = base64.b64decode(settings.RESEND_WEBHOOK_SECRET.removeprefix("whsec_"))
-    signed = f"{message_id}.{timestamp}.".encode() + body
-    expected = base64.b64encode(hmac.new(key, signed, hashlib.sha256).digest()).decode()
-    signatures = [part.partition(",")[2] for part in headers.get("svix-signature", "").split()]
-    if not any(hmac.compare_digest(expected, signature) for signature in signatures):
-        raise InvalidWebhookSignatureError
+def receive_inbound_email(*, message, event_id: str | None = None) -> InboxMessage:
+    """Save one inbound email (an AnymailInboundMessage). Brevo retries, so a repeated message is ignored."""
+    provider_message_id = message["Message-ID"] or event_id
+    existing = InboxMessage.objects.filter(provider_message_id=provider_message_id).first()
+    if provider_message_id and existing:
+        return existing
 
-
-def receive_inbound_email(*, event: dict) -> InboxMessage:
-    email = event.get("data") or event
-    text = email.get("text") or ""
-    html = email.get("html") or ""
-    subject = email.get("subject") or "(no subject)"
-    sender = email.get("from") or DEFAULT_INBOUND_SENDER
-
-    email_id = email.get("email_id") or email.get("id")
-    if email_id and not text and not html:
-        received = _fetch_received_email(email_id=email_id)
-        text = received.get("text") or text
-        html = received.get("html") or html
-        subject = received.get("subject") or subject
-        sender = received.get("from") or sender
-
-    sender_name, sender_email = _parse_sender(sender)
-    recipients = email.get("to")
-    recipient = ", ".join(recipients) if isinstance(recipients, list) else recipients or DEFAULT_INBOUND_RECIPIENT
+    sender = message.from_email
+    sender_email = (sender.addr_spec if sender else "").lower()
+    sender_name = (sender.display_name if sender else "") or sender_email.split("@")[0] or "Reader"
+    recipient = ", ".join(address.addr_spec for address in message.to) or DEFAULT_INBOUND_RECIPIENT
+    content = (message.stripped_text or "").strip() or _email_body_text(
+        text=message.text or "", html=message.html or ""
+    )
 
     return InboxMessage.objects.create(
-        sender_name=sender_name,
+        provider_message_id=provider_message_id,
+        sender_name=re.sub(r"[\"']", "", sender_name).strip() or "Reader",
         sender_email=sender_email,
-        subject=subject,
-        content=_email_body_text(text=text, html=html) or "(empty email body)",
+        subject=message.subject or "(no subject)",
+        content=content or "(empty email body)",
         message_type=InboxMessage.MessageType.EMAIL_REPLY,
         source_context=f"Email reply to {recipient}",
     )
 
 
-def _verified_sender(sender: str | None) -> str:
-    if not sender:
-        return DEFAULT_SENDER
-    sender = UNVERIFIED_DOMAINS.sub(f"@{VERIFIED_DOMAIN}", sender)
-    return sender if f"@{VERIFIED_DOMAIN}" in sender else DEFAULT_SENDER
+def record_delivery_event(*, message_id: str | None, event_type: str) -> None:
+    """Brevo sends events out of order; delivered always wins, and a failure never overwrites a delivery."""
+    if not message_id:
+        return
+    emails = OutboxEmail.objects.filter(provider_message_id=message_id)
+    if event_type == "delivered":
+        emails.update(status=OutboxEmail.Status.DELIVERED)
+    elif event_type in ("bounced", "rejected", "failed"):
+        emails.exclude(status=OutboxEmail.Status.DELIVERED).update(status=OutboxEmail.Status.FAILED)
 
 
-def _fetch_received_email(*, email_id: str) -> dict:
-    try:
-        return resend.get_received_email(email_id=email_id)
-    except (IntegrationError, IntegrationNotConfiguredError) as exc:
-        logger.warning("Could not fetch inbound email %s: %s", email_id, exc.message)
-        return {}
+def configure_brevo_webhooks(*, base_url: str) -> list[tuple[str, str]]:
+    """Point Brevo's tracking and inbound webhooks at base_url, creating them the first time."""
+    secret = settings.ANYMAIL.get("WEBHOOK_SECRET") or ""
+    if ":" not in secret:
+        raise IntegrationNotConfiguredError("ANYMAIL_WEBHOOK_SECRET is not configured on the server")
+    user, password = (quote(part, safe="") for part in secret.split(":", 1))
+    scheme, _, host = base_url.rstrip("/").partition("://")
+    webhooks = [
+        (TRACKING_WEBHOOK_NAME, "transactional", "tracking", {"events": TRACKING_EVENTS}),
+        (INBOUND_WEBHOOK_NAME, "inbound", "inbound", {"events": ["inboundEmailProcessed"], "domain": REPLY_DOMAIN}),
+    ]
+    results = []
+    for name, webhook_type, path, fields in webhooks:
+        payload = {**fields, "description": name, "url": f"{scheme}://{user}:{password}@{host}/anymail/brevo/{path}/"}
+        existing = next((w for w in brevo.list_webhooks(type=webhook_type) if w.get("description") == name), None)
+        if existing:
+            brevo.update_webhook(webhook_id=existing["id"], payload=payload)
+            results.append((name, "updated"))
+        else:
+            brevo.create_webhook(payload={"type": webhook_type, **payload})
+            results.append((name, "created"))
+    return results
 
 
-def _parse_sender(sender: str) -> tuple[str, str]:
-    if match := NAMED_ADDRESS.match(sender):
-        return re.sub(r"[\"']", "", match[1]).strip() or "Reader", match[2].strip().lower()
-    address = sender.strip().lower()
-    return address.split("@")[0] or "Reader", address
+def _sender(sender: str | None) -> str:
+    """Keep the caller's display name, but always send from the one real, authenticated mailbox."""
+    sender = (sender or "").strip()
+    name = parseaddr(sender)[0] if "<" in sender else ("" if "@" in sender else sender)
+    name = name or settings.BREVO_SENDER_NAME
+    return formataddr((name, settings.BREVO_SENDER_EMAIL))
 
 
 def _email_body_text(*, text: str, html: str) -> str:
@@ -186,7 +198,7 @@ def _strip_placeholders(value: str) -> str:
 def send_welcome_email(*, email: str, name: str | None) -> OutboxEmail:
     return _send_template_email(
         to=email,
-        sender=WELCOME_SENDER,
+        sender=WELCOME_SENDER_NAME,
         subject="Hear ye, hear ye! You're in.",
         template="welcome",
         template_id="welcome-youre-in",
@@ -308,11 +320,11 @@ def _send_template_email(
         template_id=template_id,
         template_name=template_name,
         category=category,
-        status=OutboxEmail.Status.DELIVERED,
+        status=OutboxEmail.Status.SENT,
         body_preview=_email_body_text(text="", html=html)[:BODY_PREVIEW_LENGTH],
     )
     try:
-        outbox.resend_id = send_email(to=[to], subject=subject, html=html, sender=sender, reply_to=REPLY_TO).get("id")
+        outbox.provider_message_id = send_email(to=[to], subject=subject, html=html, sender=sender).get("id")
     except (IntegrationError, IntegrationNotConfiguredError) as exc:
         logger.warning("Could not send %s email to %s: %s", template_id, to, exc.message)
         outbox.status = OutboxEmail.Status.FAILED
