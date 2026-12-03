@@ -85,9 +85,17 @@ SITE_URL = env("SITE_URL", default="http://localhost:3000").rstrip("/")
 GEMINI_API_KEY = env("GEMINI_API_KEY", default="")
 GROQ_API_KEY = env("GROQ_API_KEY", default="")
 UNSPLASH_ACCESS_KEY = env("UNSPLASH_ACCESS_KEY", default="")
-RESEND_API_KEY = env("RESEND_API_KEY", default="")
 PAYSTACK_SECRET_KEY = env("PAYSTACK_SECRET_KEY", default="")
-RESEND_WEBHOOK_SECRET = env("RESEND_WEBHOOK_SECRET", default="")
+
+EMAIL_BACKEND = "anymail.backends.brevo.EmailBackend"
+ANYMAIL = {
+    "BREVO_API_KEY": env("BREVO_API_KEY", default=""),
+    # "user:password" that Brevo sends as basic auth on webhook URLs. Without it the webhooks refuse everything.
+    "WEBHOOK_SECRET": env("ANYMAIL_WEBHOOK_SECRET", default=""),
+}
+BREVO_SENDER_NAME = env("BREVO_SENDER_NAME", default="The Towncrier")
+BREVO_SENDER_EMAIL = env("BREVO_SENDER_EMAIL", default="info@thetowncrier.fyi")
+DEFAULT_FROM_EMAIL = f"{BREVO_SENDER_NAME} <{BREVO_SENDER_EMAIL}>"
 
 SUPER_ADMIN_EMAIL = env("SUPER_ADMIN_EMAIL", default="")
 SUPER_ADMIN_PASSWORD = env("SUPER_ADMIN_PASSWORD", default="")

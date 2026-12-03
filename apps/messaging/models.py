@@ -24,6 +24,7 @@ class InboxMessage(BaseModel):
     status = models.TextField(choices=Status.choices, default=Status.UNREAD)
     starred = models.BooleanField(default=False)
     replies = models.JSONField(default=list)
+    provider_message_id = models.TextField(null=True, blank=True, unique=True)
 
     class Meta:
         db_table = "inbox_messages"
@@ -60,7 +61,7 @@ class OutboxEmail(BaseModel):
     template_name = models.TextField(null=True, blank=True)
     category = models.TextField(null=True, blank=True, default="general")
     status = models.TextField(choices=Status.choices, default=Status.SENT)
-    resend_id = models.TextField(null=True, blank=True)
+    provider_message_id = models.TextField(null=True, blank=True, db_index=True)
     body_preview = models.TextField(null=True, blank=True)
 
     class Meta:

@@ -1,4 +1,3 @@
-import json
 import time
 from types import SimpleNamespace
 
@@ -46,7 +45,10 @@ def integration_settings(settings):
     settings.GEMINI_API_KEY = "test-gemini-key"
     settings.GROQ_API_KEY = "test-groq-key"
     settings.UNSPLASH_ACCESS_KEY = "test-unsplash-key"
-    settings.RESEND_API_KEY = "test-resend-key"
+    settings.EMAIL_BACKEND = "anymail.backends.test.EmailBackend"
+    settings.ANYMAIL = {"BREVO_API_KEY": "test-brevo-key", "WEBHOOK_SECRET": "hook:secret"}
+    settings.BREVO_SENDER_NAME = "The Towncrier"
+    settings.BREVO_SENDER_EMAIL = "info@thetowncrier.fyi"
     settings.PAYSTACK_SECRET_KEY = ""
 
 
@@ -132,7 +134,21 @@ def clear_throttle_history():
 
 
 @pytest.fixture
-def sent_emails(mock_http):
-    """Accept every outbound Resend send; call the result to get the JSON payloads sent so far."""
-    requests = mock_http(lambda request: httpx.Response(200, json={"id": "re_test"}))
-    return lambda: [json.loads(request.content) for request in requests if request.url.path == "/emails"]
+def sent_emails(mailoutbox):
+    """Call the result to get every email sent so far, as plain dicts."""
+
+    def emails():
+        return [
+            {
+                "from": message.from_email,
+                "to": message.to,
+                "reply_to": message.reply_to,
+                "subject": message.subject,
+                "text": message.body,
+                "html": next((body for body, mimetype in message.alternatives if mimetype == "text/html"), ""),
+                "attachments": [(name, content) for name, content, _ in message.attachments],
+            }
+            for message in mailoutbox
+        ]
+
+    return emails

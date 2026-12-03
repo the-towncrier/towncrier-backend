@@ -60,8 +60,8 @@ Removed instead of ported, because nothing called them: `deleteStoryRequestFromD
 |---|---|
 | `api/gemini.js` (`validate` / `synthesize`) | `POST /api/stories/topic-analysis/`, `POST /api/stories/synthesis/` |
 | `api/unsplash.js` | `GET /api/stories/images/` |
-| `api/resend.js` | `POST /api/emails/` |
-| `api/inbound.js` | `POST /api/webhooks/resend/inbound/` |
+| `api/resend.js` | `POST /api/emails/` (now sent through Brevo) |
+| `api/inbound.js` | `POST /anymail/brevo/inbound/` (Brevo replaced Resend) |
 | `api/paystack-refund.js` | `POST /api/payments/billing-actions/` |
 | `api/og.js` | `GET /api/stories/social-preview/?slug=` |
 | `api/sitemap.js` | `GET /api/sitemap/` |
@@ -106,7 +106,7 @@ See section 5 of `../towncrier-frontend/docs/audit-2026-11.md`.
 - Profile sync no longer sends `token_balance`, so it no longer resets balances.
 - Story ownership comes from the token; only admins save editorial stories; drafts are visible only to their author and admins. Social previews show published stories only.
 - The public story request list hides emails and payment references.
-- The inbound webhook checks the Resend (Svix) signature.
+- Email moved from Resend to Brevo (decision 0007). Webhooks require basic auth; repeated inbound emails are saved once (M17); outbox rows start as `sent` and the tracking webhook marks them `delivered` or `failed`; every email has a plain-text part and is sent from one real mailbox.
 
 ## Known bugs ported as-is
 
@@ -123,7 +123,7 @@ Full list with evidence: `../towncrier-frontend/docs/audit-2026-11.md`. Those st
 
 Phase 1 was clicked through in the browser with a temporary sign-in bypass (removed afterwards); see section 5 of the audit for the list. Still not verified:
 
-- Real email delivery: nothing has been sent through Resend since the port. This is the mailing pass (audit Phase 2).
+- Real email delivery through Brevo, and the Brevo webhooks (they need a public HTTPS URL). Locally they run through a Cloudflare tunnel (`configure_brevo_webhooks`); the inbound one needs `reply.thetowncrier.fyi` authenticated in Brevo first. This is the mailing pass (audit Phase 2).
 
 - Google sign-in (needs a real Google account in the browser).
 - Password reset and verification-code emails (need a real inbox; depend on Neon Auth's email provider settings).

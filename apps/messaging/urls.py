@@ -6,7 +6,6 @@ from apps.messaging.views import (
     InboxMessageListView,
     OutboxEmailDetailView,
     OutboxEmailListView,
-    ResendInboundWebhookView,
 )
 
 app_name = "messaging"
@@ -17,5 +16,4 @@ urlpatterns = [
     path("inbox/<uuid:pk>/", InboxMessageDetailView.as_view(), name="inbox-detail"),
     path("outbox/", OutboxEmailListView.as_view(), name="outbox-list"),
     path("outbox/<uuid:pk>/", OutboxEmailDetailView.as_view(), name="outbox-detail"),
-    path("webhooks/resend/inbound/", ResendInboundWebhookView.as_view(), name="resend-inbound-webhook"),
 ]

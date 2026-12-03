@@ -69,7 +69,7 @@ def test_new_profile_gets_a_welcome_email_once(sent_emails):
     [email] = sent_emails()
     assert email["to"] == ["new@reader.co"]
     assert email["subject"] == "Hear ye, hear ye! You're in."
-    assert email["from"] == "Gangan at Towncrier <hello@thetowncrier.fyi>"
+    assert email["from"] == "Gangan from The Towncrier <info@thetowncrier.fyi>"
     assert "Ada" in email["html"]
     assert OutboxEmail.objects.get().template_id == "welcome-youre-in"
 

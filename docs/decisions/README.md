@@ -10,6 +10,7 @@ Short records of decisions that shape the codebase and why they were made. Accep
 | [0004](0004-faithful-port-first.md) | Port behaviour as-is before improving it | Accepted |
 | [0005](0005-layered-apps.md) | Services, selectors, serializers, thin views | Accepted |
 | [0006](0006-gcp-cloud-run.md) | Backend on Google Cloud Run, frontend stays on Vercel | Accepted |
+| [0007](0007-brevo-through-anymail.md) | Email through Brevo, using django-anymail | Accepted |
 
 ## Adding a record
 
