@@ -106,7 +106,13 @@ See section 5 of `../towncrier-frontend/docs/audit-2026-11.md`.
 - Profile sync no longer sends `token_balance`, so it no longer resets balances.
 - Story ownership comes from the token; only admins save editorial stories; drafts are visible only to their author and admins. Social previews show published stories only.
 - The public story request list hides emails and payment references.
-- Email moved from Resend to Brevo (decision 0007). Webhooks require basic auth; repeated inbound emails are saved once (M17); outbox rows start as `sent` and the tracking webhook marks them `delivered` or `failed`; every email has a plain-text part and is sent from one real mailbox.
+
+## Fixed in the mailing pass, part 1 (2026-12-03)
+
+- Email moved from Resend to Brevo through django-anymail (decision 0007). Every email has a plain-text part and is sent from one real mailbox (`BREVO_SENDER_EMAIL`); replies go to `inbox@reply.thetowncrier.fyi`.
+- The Brevo tracking and inbound webhooks require basic auth from `ANYMAIL_WEBHOOK_SECRET`. Repeated inbound emails are saved once (M17). Outbox rows start as `sent` and the tracking webhook marks them `delivered` or `failed`.
+- `configure_brevo_webhooks` points both webhooks at a tunnel or the deployed backend.
+- Verified with real email: all five automatic emails delivered and marked `delivered`, replies (one with an attachment) saved to the inbox, and Neon Auth's sign-up code sent through Brevo SMTP on Staging.
 
 ## Known bugs ported as-is
 
@@ -115,16 +121,16 @@ Full list with evidence: `../towncrier-frontend/docs/audit-2026-11.md`. Those st
 - Token balances are written as absolute values by the client (owner or admin may `PATCH` them) until Phase 2.
 - Payments are trusted from the browser; nothing verifies them with Paystack. Billing actions report success even when the refund fails.
 - Inbound cleaning deletes the words "null" and "undefined".
+- Reply attachments are downloaded from Brevo but not stored; the inbox keeps only the text.
 - Broadcast email includes unsubscribed readers; the launch newsletter puts 50 recipients in one `to` field.
-- Unsubscribe links carry the plain email and `PATCH /api/subscribers/status/` is admin-only, so the public unsubscribe page does not work until Phase 3.
+- Unsubscribe links carry the plain email and `PATCH /api/subscribers/status/` is admin-only, so the public unsubscribe page does not work until the rest of Phase 2 (mailing).
 - Gemini model order is unchanged; on 2026-11-28 the first two models hung, so topic analysis often exceeds the frontend's 25 s limit.
 
 ## Not verified
 
 Phase 1 was clicked through in the browser with a temporary sign-in bypass (removed afterwards); see section 5 of the audit for the list. Still not verified:
 
-- Real email delivery through Brevo, and the Brevo webhooks (they need a public HTTPS URL). Locally they run through a Cloudflare tunnel (`configure_brevo_webhooks`); the inbound one needs `reply.thetowncrier.fyi` authenticated in Brevo first. This is the mailing pass (audit Phase 2).
-
+- An admin invite sent for real (needs a dashboard click).
 - Google sign-in (needs a real Google account in the browser).
-- Password reset and verification-code emails (need a real inbox; depend on Neon Auth's email provider settings).
+- Neon Auth's password-reset code (the sign-up verification code was checked on Staging).
 - Paystack checkout (no keys set locally).
