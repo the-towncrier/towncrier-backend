@@ -25,7 +25,7 @@ The default permission is `IsAdmin`, so a view that forgets to declare one is cl
 
 | Class | Who |
 |---|---|
-| `AllowAny` | Anyone: health, sitemap, social preview, `GET` stories (published and editorial rows only, plus your own), `GET` story requests (public fields only), `POST` subscribers, story requests and donations. |
+| `AllowAny` | Anyone: health, sitemap, social preview, `GET` stories (published and editorial rows only, plus your own), `GET` story requests (public fields only), `POST` subscribers, story requests and donations; unsubscribe and resubscribe with a signed link from an email. |
 | `IsAuthenticated` | Any signed-in user: `/api/me`, saving stories (ownership is checked in the service), AI and image search (rate-limited per user: synthesis 10/h, topic analysis 30/h, images 60/h). |
 | `IsProfileOwner` / `IsProfileOwnerOrAdmin` | `/api/profiles/<id>/`: the owner syncs their own profile; the owner or an admin reads and edits it. |
 | `IsAdmin` | Everything else. |

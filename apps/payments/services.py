@@ -19,6 +19,7 @@ def create_story_request(**fields) -> StoryRequest:
             request_text=story_request.topic,
             category=story_request.category or "General",
             request_id=str(story_request.id)[-6:].upper(),
+            requested_on=story_request.created_at,
         )
     return story_request
 

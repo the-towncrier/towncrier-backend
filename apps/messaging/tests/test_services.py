@@ -1,11 +1,18 @@
 import base64
+import re
+import uuid
+from datetime import UTC, datetime
+from urllib.parse import unquote
 
 import pytest
 from anymail.exceptions import AnymailAPIError
 from anymail.inbound import AnymailInboundMessage
 
+from apps.accounts.models import STARTING_TOKENS, Referral, UserProfile
 from apps.messaging import services
+from apps.messaging.exceptions import InvalidUnsubscribeLinkError
 from apps.messaging.models import InboxMessage, OutboxEmail
+from apps.subscribers.models import NewsletterSubscriber
 from integrations.exceptions import IntegrationError, IntegrationNotConfiguredError
 
 
@@ -186,3 +193,162 @@ def test_an_automatic_email_that_fails_is_logged_as_failed_without_raising(faili
 
     assert outbox.status == "failed"
     assert OutboxEmail.objects.get().recipient_email == "a@b.co"
+
+
+@pytest.mark.django_db
+def test_automatic_emails_carry_a_signed_unsubscribe_link(sent_emails):
+    services.send_welcome_email(email="a@b.co", name="Ada")
+
+    html = sent_emails()[0]["html"]
+    token = re.search(r"/unsubscribe\?token=([^\"&]+)", html).group(1)
+    assert "a@b.co" not in token
+    assert services.email_from_unsubscribe_token(token=unquote(token)) == "a@b.co"
+
+
+def test_a_tampered_unsubscribe_token_is_refused():
+    token = services.unsubscribe_token(email="a@b.co")
+
+    with pytest.raises(InvalidUnsubscribeLinkError):
+        services.email_from_unsubscribe_token(token=token.replace("a", "b", 1) + "x")
+
+
+@pytest.mark.django_db
+def test_merge_tags_are_filled_and_escaped():
+    html = services.personalize(
+        "<p>{{recipient_name}} {{recipient_email}}</p><a href='{{unsubscribe_url}}'>",
+        email="o'neil@b.co",
+        name="<b>Ada</b>",
+    )
+
+    assert html.startswith(
+        "<p>&lt;b&gt;Ada&lt;/b&gt; o&#x27;neil@b.co</p><a href='https://site.test/unsubscribe?token="
+    )
+
+
+@pytest.fixture
+def queued(db):
+    def make(*emails, **fields):
+        services.queue_broadcast(recipients=list(emails), subject="News", html="<p>Hi {{recipient_name}}</p>", **fields)
+
+    return make
+
+
+def test_queued_emails_are_sent_one_per_reader_with_one_click_unsubscribe(queued, sent_emails):
+    queued("ada@x.co", "bola@x.co")
+
+    assert services.send_queued_emails() == 2
+
+    first, second = sent_emails()
+    assert (first["to"], first["html"]) == (["ada@x.co"], "<p>Hi ada</p>")
+    assert second["to"] == ["bola@x.co"]
+    assert first["headers"]["List-Unsubscribe"].startswith("<http://localhost:8000/api/subscribers/unsubscribe/?token=")
+    assert first["headers"]["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
+    assert set(OutboxEmail.objects.values_list("status", flat=True)) == {"sent"}
+    assert services.send_queued_emails() == 0
+
+
+def test_send_queued_emails_stops_at_the_limit(queued, sent_emails):
+    queued("a@x.co", "b@x.co", "c@x.co")
+
+    assert services.send_queued_emails(limit=2) == 2
+    assert OutboxEmail.objects.filter(status="queued").count() == 1
+
+
+def test_a_failed_queued_email_is_retried_then_given_up(queued, failing_send):
+    queued("ada@x.co")
+
+    for attempt in range(1, services.MAX_SEND_ATTEMPTS + 1):
+        services.send_queued_emails()
+        outbox = OutboxEmail.objects.get()
+        assert outbox.attempts == attempt
+
+    assert outbox.status == "failed"
+    assert outbox.error == "Brevo API response 400: invalid sender"
+    assert services.send_queued_emails() == 0
+
+
+def test_a_reader_who_unsubscribes_while_queued_is_skipped(queued, sent_emails):
+    queued("ada@x.co")
+    NewsletterSubscriber.objects.create(email="ada@x.co", status="unsubscribed")
+
+    services.send_queued_emails()
+
+    assert sent_emails() == []
+    outbox = OutboxEmail.objects.get()
+    assert (outbox.status, outbox.error) == ("failed", services.UNSUBSCRIBED_BEFORE_SENDING)
+
+
+def test_the_daily_threshold_alerts_once_when_crossed(queued, settings, monkeypatch, caplog):
+    settings.EMAIL_DAILY_ALERT_THRESHOLD = 2
+    alerts = []
+    monkeypatch.setattr(services.sentry_sdk, "capture_message", lambda message, level: alerts.append(level))
+    queued("a@x.co", "b@x.co", "c@x.co", "d@x.co")
+
+    services.send_queued_emails()
+
+    assert alerts == ["warning"]
+    assert "3 emails sent today (UTC), over EMAIL_DAILY_ALERT_THRESHOLD=2." in caplog.text
+
+
+READER_TEMPLATE = (
+    "Hi {{recipient_name}}."
+    "<!--tc:if referral_code--> Code {{referral_code}} at {{referral_url}}.<!--tc:endif referral_code-->"
+    "<!--tc:if friends_count--> {{friends_count}} friends.<!--tc:endif friends_count-->"
+    "<!--tc:if tokens_left--> {{tokens_left}} tokens.<!--tc:endif tokens_left-->"
+)
+
+
+@pytest.mark.django_db
+def test_a_reader_with_an_account_gets_their_own_real_values():
+    profile = UserProfile.objects.create(
+        id=uuid.uuid4(), email="ada@x.co", name="Ada Obi", token_balance=4, referral_code="AB12CD34"
+    )
+    Referral.objects.create(referrer_code="AB12CD34", referrer_user_id=str(profile.id), referred_email="b@x.co")
+
+    html = services.personalize(READER_TEMPLATE, email="ada@x.co", name=None)
+
+    assert html == "Hi Ada Obi. Code AB12CD34 at https://site.test/?ref=AB12CD34. 1 friends. 4 tokens."
+
+
+@pytest.mark.django_db
+def test_a_reader_without_an_account_gets_no_made_up_values():
+    html = services.personalize(READER_TEMPLATE, email="kemi@x.co", name=None)
+
+    assert html == "Hi kemi."
+
+
+@pytest.mark.django_db
+def test_zero_friends_is_still_shown():
+    UserProfile.objects.create(id=uuid.uuid4(), email="ada@x.co", name="Ada", referral_code="C0DE")
+
+    assert "0 friends." in services.personalize(READER_TEMPLATE, email="ada@x.co", name=None)
+
+
+@pytest.mark.django_db
+def test_the_request_confirmation_shows_when_the_reader_asked(sent_emails):
+    services.send_story_request_confirmation_email(
+        email="a@b.co",
+        request_text="Who built Zuma?",
+        category="Places",
+        request_id="ABC123",
+        requested_on=datetime(2026, 12, 2, tzinfo=UTC),
+    )
+
+    assert "REQUEST #ABC123 · Places · 2 Dec 2026" in sent_emails()[0]["html"]
+
+
+@pytest.mark.django_db
+def test_the_donation_thank_you_makes_no_budget_claims(sent_emails):
+    services.send_donation_thank_you_email(email="a@b.co", amount="5,000")
+
+    html = sent_emails()[0]["html"]
+    assert "₦5,000" in html
+    assert "45%" not in html
+    assert "exactly where it goes" not in html
+
+
+@pytest.mark.django_db
+def test_the_welcome_email_states_the_real_starting_tokens(sent_emails):
+    services.send_welcome_email(email="a@b.co", name="Ada")
+
+    assert f"Your first {STARTING_TOKENS} tokens are on us." in sent_emails()[0]["text"]

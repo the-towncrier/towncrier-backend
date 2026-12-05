@@ -26,6 +26,12 @@
 
 - [environment.md](reference/environment.md)
 
+## Project-wide plans (in the frontend repository)
+
+- [launch.md](../../towncrier-frontend/docs/launch.md): launch checklist (deploy, settings, webhooks, monitoring)
+- [audit-2026-11.md](../../towncrier-frontend/docs/audit-2026-11.md): audit and phased plan
+- [known-gaps.md](../../towncrier-frontend/docs/known-gaps.md): known problems outside the plan
+
 ## Writing docs
 
 - One topic per file. Link instead of repeating.

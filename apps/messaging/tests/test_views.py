@@ -4,20 +4,102 @@ import uuid
 import pytest
 
 from apps.messaging.models import InboxMessage, OutboxEmail
+from apps.subscribers.models import NewsletterSubscriber
 
 BASIC_AUTH = "Basic " + base64.b64encode(b"hook:secret").decode()
 
 
-def test_send_email_returns_the_provider_id(admin_client, sent_emails):
+def test_send_email_sends_one_message_per_recipient_and_logs_each(admin_client, sent_emails):
     response = admin_client.post(
         "/api/emails/",
-        {"from": "Ed <ed@thetowncrier.fyi>", "to": ["a@b.co"], "subject": "Hi", "html": "<p>Hi</p>"},
+        {
+            "from": "Ed <ed@thetowncrier.fyi>",
+            "to": ["a@b.co", "c@d.co"],
+            "subject": "Hi",
+            "html": "<p>Hi {{recipient_name}}</p>",
+            "template_id": "talk-of-the-town",
+            "admin_name": "Ed",
+        },
         format="json",
     )
 
     assert response.status_code == 200
-    assert response.json() == {"id": "0"}
+    assert [(row["recipient_email"], row["status"]) for row in response.json()] == [
+        ("a@b.co", "sent"),
+        ("c@d.co", "sent"),
+    ]
+    assert [(email["to"], email["html"]) for email in sent_emails()] == [
+        (["a@b.co"], "<p>Hi a</p>"),
+        (["c@d.co"], "<p>Hi c</p>"),
+    ]
     assert sent_emails()[0]["from"] == "Ed <info@thetowncrier.fyi>"
+    assert OutboxEmail.objects.filter(template_id="talk-of-the-town", admin_name="Ed").count() == 2
+
+
+@pytest.mark.django_db
+def test_a_reply_threads_on_the_readers_message(admin_client, sent_emails):
+    message = InboxMessage.objects.create(sender_email="ada@x.co", content="Hi", provider_message_id="<m1@x.co>")
+
+    admin_client.post(
+        "/api/emails/",
+        {"to": ["ada@x.co"], "subject": "Re: Hi", "html": "Thanks", "in_reply_to": str(message.id)},
+        format="json",
+    )
+
+    headers = sent_emails()[0]["headers"]
+    assert headers["In-Reply-To"] == "<m1@x.co>"
+    assert headers["References"] == "<m1@x.co>"
+
+
+@pytest.mark.django_db
+def test_a_reply_to_a_message_without_a_message_id_is_sent_unthreaded(admin_client, sent_emails):
+    message = InboxMessage.objects.create(sender_email="ada@x.co", content="Hi", provider_message_id="brevo-uuid")
+
+    admin_client.post(
+        "/api/emails/",
+        {"to": ["ada@x.co"], "subject": "Re: Hi", "html": "Thanks", "in_reply_to": str(message.id)},
+        format="json",
+    )
+
+    assert "In-Reply-To" not in sent_emails()[0]["headers"]
+
+
+@pytest.mark.django_db
+def test_broadcast_to_subscribers_queues_only_active_ones(admin_client, sent_emails):
+    NewsletterSubscriber.objects.create(email="on@x.co")
+    NewsletterSubscriber.objects.create(email="off@x.co", status="unsubscribed")
+    NewsletterSubscriber.objects.create(email="paused@x.co", status="inactive")
+
+    response = admin_client.post(
+        "/api/broadcasts/", {"audience": "subscribers", "subject": "News", "html": "<p>Hi</p>"}, format="json"
+    )
+
+    assert response.status_code == 201
+    assert response.json()["queued"] == 1
+    assert list(OutboxEmail.objects.values_list("recipient_email", "status")) == [("on@x.co", "queued")]
+    assert sent_emails() == []
+
+
+@pytest.mark.django_db
+def test_broadcast_to_chosen_readers_skips_opted_out_ones(admin_client):
+    NewsletterSubscriber.objects.create(email="off@x.co", status="unsubscribed")
+
+    response = admin_client.post(
+        "/api/broadcasts/",
+        {"recipients": ["A@x.co", "a@x.co", "off@x.co"], "subject": "News", "html": "x"},
+        format="json",
+    )
+
+    assert response.json()["queued"] == 1
+    assert list(OutboxEmail.objects.values_list("recipient_email", flat=True)) == ["a@x.co"]
+
+
+@pytest.mark.django_db
+def test_broadcast_needs_an_audience_or_recipients(admin_client):
+    response = admin_client.post("/api/broadcasts/", {"subject": "News", "html": "x"}, format="json")
+
+    assert response.status_code == 400
+    assert set(response.json()["error"]["details"]) == {"recipients"}
 
 
 def test_send_email_validates_input(admin_client):
@@ -170,26 +252,14 @@ def test_delete_one_and_all_inbox_messages(admin_client):
 
 
 @pytest.mark.django_db
-def test_record_and_list_outbox_emails(admin_client):
-    response = admin_client.post(
-        "/api/outbox/",
-        {
-            "recipient_email": "a@x.co",
-            "recipient_name": "a",
-            "admin_name": "Ed",
-            "subject": "Hi",
-            "template_id": "welcome",
-            "template_name": "Welcome",
-            "category": "dispatch",
-            "status": "delivered",
-            "provider_message_id": "e1",
-            "body_preview": "Hello",
-        },
-        format="json",
-    )
+def test_outbox_lists_what_the_server_sent(admin_client, sent_emails):
+    admin_client.post("/api/emails/", {"to": ["a@x.co"], "subject": "Hi", "html": "<p>Hi</p>"}, format="json")
 
-    assert response.status_code == 201
-    assert [row["provider_message_id"] for row in admin_client.get("/api/outbox/").json()] == ["e1"]
+    [row] = admin_client.get("/api/outbox/").json()
+    assert row["recipient_email"] == "a@x.co"
+    assert row["status"] == "sent"
+    assert row["provider_message_id"] == "0"
+    assert row["sent_at"]
 
 
 @pytest.mark.django_db
@@ -214,7 +284,13 @@ def test_delete_one_and_all_outbox_emails(admin_client):
 
 @pytest.mark.parametrize(
     ("method", "path"),
-    [("post", "/api/emails/"), ("get", "/api/inbox/"), ("get", "/api/outbox/"), ("delete", "/api/outbox/")],
+    [
+        ("post", "/api/emails/"),
+        ("post", "/api/broadcasts/"),
+        ("get", "/api/inbox/"),
+        ("get", "/api/outbox/"),
+        ("delete", "/api/outbox/"),
+    ],
 )
 def test_email_and_mailboxes_are_admin_only(api_client, authenticated_client, method, path):
     assert getattr(api_client, method)(path, {}, format="json").status_code == 401

@@ -6,8 +6,11 @@ from rest_framework.views import APIView
 
 from apps.accounts.permissions import IsAdmin
 from apps.subscribers import selectors, services
+from apps.subscribers.models import NewsletterSubscriber
 from apps.subscribers.serializers import (
     SubscriberInputSerializer,
+    SubscriberLinkInputSerializer,
+    SubscriberLinkOutputSerializer,
     SubscriberOutputSerializer,
     SubscriberStatusInputSerializer,
     SubscriberStatusOutputSerializer,
@@ -44,3 +47,33 @@ class SubscriberStatusView(APIView):
         serializer.is_valid(raise_exception=True)
         updated = services.set_subscriber_status(**serializer.validated_data)
         return Response(SubscriberStatusOutputSerializer({"updated": updated}).data)
+
+
+class SubscriberUnsubscribeView(APIView):
+    """Used by the unsubscribe page (JSON body) and by mail apps' one-click unsubscribe (RFC 8058, token in the URL)."""
+
+    permission_classes = (AllowAny,)
+
+    @extend_schema(request=SubscriberLinkInputSerializer, responses=SubscriberLinkOutputSerializer)
+    def post(self, request):
+        serializer = SubscriberLinkInputSerializer(
+            data={"token": request.data.get("token") or request.query_params.get("token")}
+        )
+        serializer.is_valid(raise_exception=True)
+        subscriber = services.set_status_from_unsubscribe_link(
+            **serializer.validated_data, status=NewsletterSubscriber.Status.UNSUBSCRIBED
+        )
+        return Response(SubscriberLinkOutputSerializer(subscriber).data)
+
+
+class SubscriberResubscribeView(APIView):
+    permission_classes = (AllowAny,)
+
+    @extend_schema(request=SubscriberLinkInputSerializer, responses=SubscriberLinkOutputSerializer)
+    def post(self, request):
+        serializer = SubscriberLinkInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        subscriber = services.set_status_from_unsubscribe_link(
+            **serializer.validated_data, status=NewsletterSubscriber.Status.ACTIVE
+        )
+        return Response(SubscriberLinkOutputSerializer(subscriber).data)

@@ -23,6 +23,10 @@ Read in `config/settings.py` via django-environ. Locally they come from `.env` (
 | `BREVO_SENDER_EMAIL` | no | `info@thetowncrier.fyi` | The one mailbox every email is sent from. Must be a real mailbox on the authenticated domain. |
 | `PAYSTACK_SECRET_KEY` | no | empty | Live refunds; when empty, billing actions are recorded only. Secret. |
 | `ANYMAIL_WEBHOOK_SECRET` | for webhooks | empty | `user:password` that Brevo sends as basic auth (`https://user:password@host/anymail/brevo/…`). Without it the tracking and inbound webhooks refuse every request. Secret. |
+| `API_URL` | no | `http://localhost:8000` | Public origin of this API. Used in the one-click `List-Unsubscribe` header of newsletters, which mail apps call directly. |
+| `EMAIL_DAILY_ALERT_THRESHOLD` | no | `300` | When the emails sent today (UTC) go over this number, the server logs a warning and sends one Sentry alert. 300 is Brevo's free daily limit; raise it when the Brevo plan changes. Counts only emails in the outbox, not Neon Auth's sign-in codes. |
+| `SENTRY_DSN` | no | empty | DSN of the Sentry project `towncrier-server` (organization `the-towncrier`). When empty, Sentry is off and the daily email alert only logs. Never active under pytest. Errors, traces and logs are sent; reader data (user identity, request bodies, query strings, stack-frame variables, SQL values) is not. |
+| `ENVIRONMENT` | no | `development` | Environment name reported to Sentry (`development`, `staging`, `production`). `production` samples 10% of traces; anything else samples all of them. |
 | `SUPER_ADMIN_EMAIL` / `SUPER_ADMIN_PASSWORD` | for seeding | empty | Read only by `manage.py seed_super_admin`. Secret. |
 | `LOG_LEVEL` | no | `INFO` | Root log level. |
 | `PORT` | no | `8000` | Port gunicorn binds to (set by Cloud Run). |

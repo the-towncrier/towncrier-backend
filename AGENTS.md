@@ -50,3 +50,4 @@ uv run python manage.py spectacular --validate --fail-on-warn > /dev/null   # Op
 | Environment variables | [docs/reference/environment.md](docs/reference/environment.md) |
 | Why things are the way they are | [docs/decisions/](docs/decisions/README.md) |
 | Port progress and known ported bugs | [docs/port/status.md](docs/port/status.md) |
+| Deploying or anything that only matters at launch | [../towncrier-frontend/docs/launch.md](../towncrier-frontend/docs/launch.md) (add to it when your change needs a launch step) |

@@ -6,12 +6,12 @@ from rest_framework.views import APIView
 from apps.accounts.permissions import IsAdmin
 from apps.messaging import selectors, services
 from apps.messaging.serializers import (
+    BroadcastInputSerializer,
+    BroadcastOutputSerializer,
     EmailInputSerializer,
-    EmailOutputSerializer,
     InboxMessageInputSerializer,
     InboxMessageOutputSerializer,
     InboxMessageUpdateInputSerializer,
-    OutboxEmailInputSerializer,
     OutboxEmailOutputSerializer,
 )
 
@@ -19,12 +19,25 @@ from apps.messaging.serializers import (
 class EmailSendView(APIView):
     permission_classes = (IsAdmin,)
 
-    @extend_schema(request=EmailInputSerializer, responses=EmailOutputSerializer)
+    @extend_schema(request=EmailInputSerializer, responses=OutboxEmailOutputSerializer(many=True))
     def post(self, request):
         serializer = EmailInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        result = services.send_email(**serializer.validated_data)
-        return Response(EmailOutputSerializer(result).data)
+        emails = services.send_admin_email(**serializer.validated_data)
+        return Response(OutboxEmailOutputSerializer(emails, many=True).data)
+
+
+class BroadcastListView(APIView):
+    permission_classes = (IsAdmin,)
+
+    @extend_schema(request=BroadcastInputSerializer, responses={201: BroadcastOutputSerializer})
+    def post(self, request):
+        serializer = BroadcastInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        broadcast, queued = services.queue_broadcast(**serializer.validated_data)
+        return Response(
+            BroadcastOutputSerializer({"id": broadcast.id, "queued": queued}).data, status=status.HTTP_201_CREATED
+        )
 
 
 class InboxMessageListView(APIView):
@@ -73,13 +86,6 @@ class OutboxEmailListView(APIView):
     @extend_schema(responses=OutboxEmailOutputSerializer(many=True))
     def get(self, request):
         return Response(OutboxEmailOutputSerializer(selectors.list_outbox_emails(), many=True).data)
-
-    @extend_schema(request=OutboxEmailInputSerializer, responses={201: OutboxEmailOutputSerializer})
-    def post(self, request):
-        serializer = OutboxEmailInputSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        email = services.record_outbox_email(**serializer.validated_data)
-        return Response(OutboxEmailOutputSerializer(email).data, status=status.HTTP_201_CREATED)
 
     @extend_schema(operation_id="outbox_clear", responses={204: None})
     def delete(self, request):

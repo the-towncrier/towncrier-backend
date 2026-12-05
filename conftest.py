@@ -147,6 +147,7 @@ def sent_emails(mailoutbox):
                 "text": message.body,
                 "html": next((body for body, mimetype in message.alternatives if mimetype == "text/html"), ""),
                 "attachments": [(name, content) for name, content, _ in message.attachments],
+                "headers": message.extra_headers,
             }
             for message in mailoutbox
         ]

@@ -24,6 +24,7 @@ class UserStory(BaseModel):
     is_archived = models.BooleanField(default=False)
     slug = models.TextField(unique=True, null=True, blank=True)
     views = models.IntegerField(default=0)
+    newsletter_sent_at = models.DateTimeField(null=True, blank=True)
     updated_at = models.DateTimeField(default=timezone.now)
 
     class Meta:

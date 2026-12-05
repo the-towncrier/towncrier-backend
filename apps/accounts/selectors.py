@@ -47,3 +47,11 @@ def get_user_profile(*, user_id) -> UserProfile:
 
 def list_referrals() -> QuerySet[Referral]:
     return Referral.objects.order_by("-created_at")
+
+
+def find_profile_by_email(*, email: str) -> UserProfile | None:
+    return UserProfile.objects.filter(email__iexact=email.strip()).order_by("-created_at").first()
+
+
+def count_referrals_by(*, profile: UserProfile) -> int:
+    return Referral.objects.filter(referrer_user_id=str(profile.id)).count()

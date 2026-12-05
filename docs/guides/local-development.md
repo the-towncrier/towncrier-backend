@@ -30,6 +30,16 @@ The frontend (`../towncrier-frontend`, `npm run dev`) runs on http://localhost:3
 
 The staging database starts empty. Create an admin to use the dashboard: see [../architecture/authentication.md](../architecture/authentication.md#admins).
 
+## Sending queued email
+
+Newsletters and admin broadcasts are queued, one outbox row per reader (status `queued`). A separate process sends them. Locally, run it next to `runserver`:
+
+```sh
+uv run python manage.py send_queued_emails --watch
+```
+
+It sends up to 50 at a time, retries a failed email up to 3 times, and skips readers who unsubscribed after it was queued. Without it, queued emails just wait. In production it runs as a scheduled job (see the audit's Phase 5).
+
 ## Email webhooks locally
 
 Brevo's delivery-status and inbound webhooks need a public HTTPS URL. Use a Cloudflare quick tunnel (free, no account; install with `winget install Cloudflare.cloudflared`):
@@ -40,6 +50,14 @@ uv run python manage.py configure_brevo_webhooks https://<random>.trycloudflare.
 ```
 
 Add `.trycloudflare.com` to `DJANGO_ALLOWED_HOSTS`. The tunnel URL changes on every start, so run the command again each time; it updates the existing webhooks instead of adding new ones. `ANYMAIL_WEBHOOK_SECRET` must be set.
+
+With the webhooks pointed at the tunnel, an email in the admin outbox moves from `sent` to `delivered` within about a minute, and replies reach the admin inbox.
+
+To test one-click unsubscribe (the `List-Unsubscribe` header newsletters carry), also set `API_URL` in `.env` to the tunnel URL and restart `runserver`. Queued emails then carry an unsubscribe address that mail apps can reach. Gmail only shows its own Unsubscribe button for some senders; to check the endpoint either way, send the request a mail app would send:
+
+```sh
+curl -X POST "<the List-Unsubscribe URL>" -H "Content-Type: application/x-www-form-urlencoded" --data "List-Unsubscribe=One-Click"
+```
 
 Brevo has one set of webhooks per account, so while they point at your tunnel, production gets no delivery status or replies. At deploy, run the same command with the production backend URL, and don't run it against a tunnel afterwards.
 

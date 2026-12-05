@@ -20,3 +20,13 @@ class SubscriberStatusInputSerializer(serializers.Serializer):
 
 class SubscriberStatusOutputSerializer(serializers.Serializer):
     updated = serializers.IntegerField()
+
+
+class SubscriberLinkInputSerializer(serializers.Serializer):
+    token = serializers.CharField()
+
+
+class SubscriberLinkOutputSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = NewsletterSubscriber
+        fields = ("email", "status")

@@ -1,6 +1,9 @@
+import sys
 from pathlib import Path
 
 import environ
+import sentry_sdk
+from corsheaders.defaults import default_headers
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -12,6 +15,8 @@ DEBUG = env.bool("DJANGO_DEBUG", default=False)
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 CSRF_TRUSTED_ORIGINS = env.list("DJANGO_CSRF_TRUSTED_ORIGINS", default=[])
 CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=["http://localhost:3000"])
+# The frontend's Sentry SDK sends these to link a page's trace to the API calls it makes.
+CORS_ALLOW_HEADERS = (*default_headers, "sentry-trace", "baggage")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -96,6 +101,27 @@ ANYMAIL = {
 BREVO_SENDER_NAME = env("BREVO_SENDER_NAME", default="The Towncrier")
 BREVO_SENDER_EMAIL = env("BREVO_SENDER_EMAIL", default="info@thetowncrier.fyi")
 DEFAULT_FROM_EMAIL = f"{BREVO_SENDER_NAME} <{BREVO_SENDER_EMAIL}>"
+EMAIL_DAILY_ALERT_THRESHOLD = env.int("EMAIL_DAILY_ALERT_THRESHOLD", default=300)
+API_URL = env("API_URL", default="http://localhost:8000").rstrip("/")
+
+ENVIRONMENT = env("ENVIRONMENT", default="development")
+SENTRY_DSN = env("SENTRY_DSN", default="")
+# The test suite reads the same .env; its deliberate errors must not reach Sentry.
+if SENTRY_DSN and "pytest" not in sys.modules:
+    sentry_sdk.init(
+        dsn=SENTRY_DSN,
+        environment=ENVIRONMENT,
+        traces_sample_rate=0.1 if ENVIRONMENT == "production" else 1.0,
+        # Readers' emails, donations and story requests travel in bodies, query strings and local variables;
+        # keep them out of Sentry. Errors still carry the stack trace, URL path and logs.
+        data_collection={
+            "user_info": False,
+            "http_bodies": [],
+            "url_query_params": {"mode": "off"},
+            "stack_frame_variables": False,
+            "database_query_data": False,
+        },
+    )
 
 SUPER_ADMIN_EMAIL = env("SUPER_ADMIN_EMAIL", default="")
 SUPER_ADMIN_PASSWORD = env("SUPER_ADMIN_PASSWORD", default="")
