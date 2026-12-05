@@ -31,7 +31,8 @@ Each function keeps its signature and its localStorage behaviour; only the query
 | `updateAdminRole`, `removeAdmin` | `PATCH`, `DELETE /api/admins/{id}/` |
 | `checkUserAdminRole` | `GET /api/admins/role/?email=` |
 | `addSubscriber`, `getSubscribers` | `POST`, `GET /api/subscribers/` |
-| `unsubscribeSubscriber`, `updateSubscriberStatus` | `PATCH /api/subscribers/status/` |
+| `updateSubscriberStatus` | `PATCH /api/subscribers/status/` |
+| `setSubscriptionFromLink` | `POST /api/subscribers/unsubscribe/`, `POST /api/subscribers/resubscribe/` |
 | `addStoryRequest`, `getStoryRequests` | `POST`, `GET /api/story-requests/` |
 | `updateStoryStatus` | `PATCH /api/story-requests/{id}/` |
 | `addDonation`, `getDonations` | `POST`, `GET /api/donations/` |
@@ -49,7 +50,8 @@ Each function keeps its signature and its localStorage behaviour; only the query
 | `getInboxMessages`, `createInboxTestMessage`, `clearAllInboxMessages` | `GET`, `POST`, `DELETE /api/inbox/` |
 | `setInboxStatus`, `setInboxStarred`, `appendInboxReply`, `deleteInboxMessage` | `GET`, `PATCH`, `DELETE /api/inbox/{id}/` |
 | `subscribeToInbox` | polls `GET /api/inbox/` every 15 s |
-| `recordOutboxEmail`, `getOutboxEmails`, `clearAllOutboxEmails` | `POST`, `GET`, `DELETE /api/outbox/` |
+| `getOutboxEmails`, `clearAllOutboxEmails` | `GET`, `DELETE /api/outbox/` (the server writes every row) |
+| `sendEmail`, `queueBroadcast` (`src/lib/email.ts`) | `POST /api/emails/`, `POST /api/broadcasts/` |
 | `deleteOutboxEmail` | `DELETE /api/outbox/{id}/` |
 
 Removed instead of ported, because nothing called them: `deleteStoryRequestFromDb`, `deleteSubscriberFromDb`, `deleteUserFromDb`, `getReferralCount`, `submitInboxMessage`, `updateUserStatusInDb`.
@@ -114,16 +116,25 @@ See section 5 of `../towncrier-frontend/docs/audit-2026-11.md`.
 - `configure_brevo_webhooks` points both webhooks at a tunnel or the deployed backend.
 - Verified with real email: all five automatic emails delivered and marked `delivered`, replies (one with an attachment) saved to the inbox, and Neon Auth's sign-up code sent through Brevo SMTP on Staging.
 
+## Fixed in the mailing pass, part 2 (2026-12-03)
+
+- Broadcasts are queued on the server (H11): `POST /api/broadcasts/` writes a `Broadcast` and one `queued` outbox row per reader; `manage.py send_queued_emails` sends them one message per reader (C14), retries a failure up to 3 times, and skips anyone who unsubscribed meanwhile. "All subscribers" means active newsletter subscribers only (C13); picked readers who opted out are left out.
+- `POST /api/emails/` sends one message per recipient and logs each in the outbox itself; the browser no longer writes outbox rows (`POST /api/outbox/` is gone).
+- Merge tags `{{recipient_name}}`, `{{recipient_email}}` and `{{unsubscribe_url}}` are filled per reader on the server, escaped.
+- Unsubscribe links are signed (`django.core.signing`), newsletters carry `List-Unsubscribe` and `List-Unsubscribe-Post` (one-click, RFC 8058), and subscribing again or the resubscribe link reactivates an unsubscribed reader (H10).
+- Admin replies thread on the reader's email: `in_reply_to` (an inbox message id) sets `In-Reply-To` and `References` from its stored Message-ID (rest of M17).
+- Publishing with a newsletter is one action, `PATCH /api/user-stories/{slug}/` with `newsletter`; it is admin-only and queues the newsletter once per story, guarded by `newsletter_sent_at` (H14).
+- Admin emails carry only real values: per-reader merge tags (`{{recipient_name}}`, `{{referral_code}}`, `{{referral_url}}`, `{{friends_count}}`, `{{tokens_left}}`) are filled from the reader's account, and `<!--tc:if tag-->…<!--tc:endif tag-->` blocks are dropped for readers without that value. The request confirmation shows the real request date, the welcome email the real starting tokens (`STARTING_TOKENS`), and the donation thank-you no longer shows a made-up budget split.
+- Sentry is wired (`SENTRY_DSN`, off when empty). When today's sent emails go over `EMAIL_DAILY_ALERT_THRESHOLD` (300, Brevo's free limit), the server logs a warning and sends one Sentry message.
+
 ## Known bugs ported as-is
 
 Full list with evidence: `../towncrier-frontend/docs/audit-2026-11.md`. Those still open in code that runs here or talks to here:
 
-- Token balances are written as absolute values by the client (owner or admin may `PATCH` them) until Phase 2.
+- Token balances are written as absolute values by the client (owner or admin may `PATCH` them) until Phase 3 (Money).
 - Payments are trusted from the browser; nothing verifies them with Paystack. Billing actions report success even when the refund fails.
 - Inbound cleaning deletes the words "null" and "undefined".
 - Reply attachments are downloaded from Brevo but not stored; the inbox keeps only the text.
-- Broadcast email includes unsubscribed readers; the launch newsletter puts 50 recipients in one `to` field.
-- Unsubscribe links carry the plain email and `PATCH /api/subscribers/status/` is admin-only, so the public unsubscribe page does not work until the rest of Phase 2 (mailing).
 - Gemini model order is unchanged; on 2026-11-28 the first two models hung, so topic analysis often exceeds the frontend's 25 s limit.
 
 ## Not verified
@@ -131,6 +142,7 @@ Full list with evidence: `../towncrier-frontend/docs/audit-2026-11.md`. Those st
 Phase 1 was clicked through in the browser with a temporary sign-in bypass (removed afterwards); see section 5 of the audit for the list. Still not verified:
 
 - An admin invite sent for real (needs a dashboard click).
+- A real broadcast and a story newsletter through the queue, and Gmail's one-click unsubscribe (needs `API_URL` reachable from the internet, so a tunnel or the deploy).
 - Google sign-in (needs a real Google account in the browser).
 - Neon Auth's password-reset code (the sign-up verification code was checked on Staging).
 - Paystack checkout (no keys set locally).

@@ -18,8 +18,16 @@ class UserStoryInputSerializer(serializers.ModelSerializer):
         )
 
 
+class StoryNewsletterInputSerializer(serializers.Serializer):
+    subject = serializers.CharField()
+    html = serializers.CharField()
+    template_id = serializers.CharField(required=False, default="custom")
+    template_name = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+
+
 class UserStoryStatusInputSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=["draft", "published"])
+    newsletter = StoryNewsletterInputSerializer(required=False)
 
 
 class UserStoryListInputSerializer(serializers.Serializer):
@@ -42,6 +50,7 @@ class UserStoryOutputSerializer(serializers.ModelSerializer):
             "is_published",
             "is_archived",
             "views",
+            "newsletter_sent_at",
             "created_at",
             "updated_at",
         )

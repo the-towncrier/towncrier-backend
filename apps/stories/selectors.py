@@ -15,8 +15,9 @@ def get_visible_user_story(*, slug: str, viewer_id: str | None, is_admin: bool) 
     return get_object_or_404(_visible_stories(viewer_id=viewer_id, is_admin=is_admin), slug=slug)
 
 
-def get_user_story(*, slug: str) -> UserStory:
-    return get_object_or_404(UserStory, slug=slug)
+def get_user_story(*, slug: str, for_update: bool = False) -> UserStory:
+    stories = UserStory.objects.select_for_update() if for_update else UserStory.objects
+    return get_object_or_404(stories, slug=slug)
 
 
 def get_published_story_by_slug(*, slug: str) -> UserStory | None:

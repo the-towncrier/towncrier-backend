@@ -6,6 +6,8 @@ from collections.abc import Callable
 from urllib.parse import quote
 
 from django.conf import settings
+from django.db import transaction
+from django.utils import timezone
 
 from apps.accounts import selectors as accounts_selectors
 from apps.messaging import services as messaging
@@ -53,9 +55,15 @@ def save_user_story(
     return story
 
 
-def set_user_story_status(*, slug: str, status: str, user_id: str, is_admin: bool) -> UserStory:
-    story = selectors.get_user_story(slug=slug)
+@transaction.atomic
+def set_user_story_status(
+    *, slug: str, status: str, user_id: str, is_admin: bool, newsletter: dict | None = None
+) -> UserStory:
+    """A newsletter goes to every active subscriber once per story, however often the story is published."""
+    story = selectors.get_user_story(slug=slug, for_update=True)
     _ensure_can_change(story=story, user_id=user_id, is_admin=is_admin)
+    if newsletter and not is_admin:
+        raise StoryForbiddenError("Only admins can send a newsletter.")
     is_published = status == "published"
     story.is_published = is_published
     if story.content is not None:
@@ -65,7 +73,14 @@ def set_user_story_status(*, slug: str, status: str, user_id: str, is_admin: boo
         else:
             content.pop("story", None)
         story.content = content
-    story.save(update_fields=["is_published", "content"])
+    update_fields = ["is_published", "content"]
+    if newsletter and is_published and story.newsletter_sent_at is None:
+        messaging.queue_broadcast(
+            **newsletter, audience=messaging.SUBSCRIBERS_AUDIENCE, category="newsletter", admin_name="Story publish"
+        )
+        story.newsletter_sent_at = timezone.now()
+        update_fields.append("newsletter_sent_at")
+    story.save(update_fields=update_fields)
     return story
 
 

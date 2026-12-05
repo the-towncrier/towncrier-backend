@@ -4,7 +4,9 @@ import uuid
 import pytest
 
 from apps.accounts.models import UserProfile
+from apps.messaging.models import OutboxEmail
 from apps.stories.models import UserStory
+from apps.subscribers.models import NewsletterSubscriber
 from conftest import ADMIN_ID, READER_ID
 from integrations import gemini, groq, unsplash
 from integrations.exceptions import IntegrationError
@@ -315,6 +317,46 @@ def test_unpublishing_marks_the_story_in_research(admin_client):
 
     assert response.json()["is_published"] is False
     assert response.json()["content"]["story"]["status"] == "in-research"
+
+
+NEWSLETTER = {"subject": "Drum roll", "html": "<p>Hi {{recipient_name}}</p>", "template_id": "major-story-launch"}
+
+
+def test_publishing_with_a_newsletter_queues_it_for_active_subscribers_once(admin_client):
+    NewsletterSubscriber.objects.create(email="on@x.co")
+    NewsletterSubscriber.objects.create(email="off@x.co", status="unsubscribed")
+    make_story("z", content={"story": {}})
+    publish = {"status": "published", "newsletter": NEWSLETTER}
+
+    first = admin_client.patch("/api/user-stories/z/", publish, format="json")
+    admin_client.patch("/api/user-stories/z/", {"status": "draft"}, format="json")
+    admin_client.patch("/api/user-stories/z/", publish, format="json")
+
+    assert first.json()["newsletter_sent_at"]
+    assert list(OutboxEmail.objects.values_list("recipient_email", "status", "template_id")) == [
+        ("on@x.co", "queued", "major-story-launch")
+    ]
+
+
+def test_unpublishing_with_a_newsletter_sends_nothing(admin_client):
+    NewsletterSubscriber.objects.create(email="on@x.co")
+    make_story("z", is_published=True, content={"story": {}})
+
+    response = admin_client.patch("/api/user-stories/z/", {"status": "draft", "newsletter": NEWSLETTER}, format="json")
+
+    assert response.json()["newsletter_sent_at"] is None
+    assert not OutboxEmail.objects.exists()
+
+
+def test_only_admins_can_send_a_newsletter(authenticated_client):
+    make_story("z", author_id=READER_ID, content={"story": {}})
+
+    response = authenticated_client.patch(
+        "/api/user-stories/z/", {"status": "published", "newsletter": NEWSLETTER}, format="json"
+    )
+
+    assert response.status_code == 403
+    assert UserStory.objects.get().is_published is False
 
 
 def test_delete_user_story(authenticated_client):

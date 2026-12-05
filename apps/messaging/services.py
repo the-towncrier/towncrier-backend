@@ -1,16 +1,26 @@
 import base64
 import logging
 import re
+from datetime import datetime
 from email.utils import formataddr, parseaddr
 from urllib.parse import quote
 
+import sentry_sdk
 from anymail.exceptions import AnymailConfigurationError, AnymailError
 from django.conf import settings
+from django.core import signing
 from django.core.mail import EmailMultiAlternatives
+from django.db import transaction
 from django.template.loader import render_to_string
+from django.utils import timezone
+from django.utils.html import escape
 
+from apps.accounts import selectors as accounts_selectors
+from apps.accounts.models import STARTING_TOKENS
 from apps.messaging import selectors
-from apps.messaging.models import InboxMessage, OutboxEmail
+from apps.messaging.exceptions import InvalidUnsubscribeLinkError
+from apps.messaging.models import Broadcast, InboxMessage, OutboxEmail
+from apps.subscribers import selectors as subscriber_selectors
 from integrations import brevo
 from integrations.exceptions import IntegrationError, IntegrationNotConfiguredError
 
@@ -25,6 +35,12 @@ INBOUND_WEBHOOK_NAME = "Towncrier inbound replies"
 TRACKING_EVENTS = ["delivered", "hardBounce", "softBounce", "blocked", "invalid"]
 BODY_PREVIEW_LENGTH = 3000
 DEFAULT_INBOUND_RECIPIENT = REPLY_TO
+UNSUBSCRIBE_SALT = "messaging.unsubscribe"
+MAX_SEND_ATTEMPTS = 3
+QUEUE_BATCH_SIZE = 50
+UNSUBSCRIBED_BEFORE_SENDING = "Unsubscribed before sending"
+SUBSCRIBERS_AUDIENCE = "subscribers"
+OPTIONAL_BLOCK = re.compile(r"<!--tc:if (\w+)-->(.*?)<!--tc:endif \1-->", re.DOTALL)
 
 HTML_ENTITIES = [
     (re.compile(r"&nbsp;?", re.IGNORECASE), " "),
@@ -57,10 +73,6 @@ def delete_all_inbox_messages() -> None:
     InboxMessage.objects.all().delete()
 
 
-def record_outbox_email(**fields) -> OutboxEmail:
-    return OutboxEmail.objects.create(**fields)
-
-
 def delete_outbox_email(*, email_id) -> None:
     selectors.get_outbox_email(email_id=email_id).delete()
 
@@ -77,6 +89,7 @@ def send_email(
     sender: str | None = None,
     reply_to: str | None = None,
     attachments: list[dict] | None = None,
+    headers: dict | None = None,
 ) -> dict:
     """Send through Brevo (Anymail). Attachments are {"filename", "content": base64}, as the admin console sends."""
     message = EmailMultiAlternatives(
@@ -85,6 +98,7 @@ def send_email(
         from_email=_sender(sender),
         to=to,
         reply_to=[reply_to or REPLY_TO],
+        headers=headers or None,
     )
     message.attach_alternative(html, "text/html")
     for attachment in attachments or []:
@@ -96,6 +110,223 @@ def send_email(
     except AnymailError as exc:
         raise IntegrationError(str(exc).splitlines()[0] or "The email provider refused the message.") from exc
     return {"id": message.anymail_status.message_id}
+
+
+def send_admin_email(
+    *,
+    to: list[str],
+    subject: str,
+    html: str,
+    sender: str | None = None,
+    reply_to: str | None = None,
+    attachments: list[dict] | None = None,
+    in_reply_to=None,
+    template_id: str = "custom",
+    template_name: str | None = None,
+    category: str = "dispatch",
+    admin_name: str | None = None,
+) -> list[OutboxEmail]:
+    """Send now, one message per recipient so nobody sees anyone else's address."""
+    headers = _thread_headers(inbox_message_id=in_reply_to)
+    return [
+        _deliver(
+            outbox=OutboxEmail(
+                recipient_email=email.strip().lower(),
+                admin_name=admin_name,
+                subject=subject,
+                template_id=template_id,
+                template_name=template_name,
+                category=category,
+            ),
+            html=html,
+            sender=sender,
+            reply_to=reply_to,
+            attachments=attachments,
+            headers=headers,
+        )
+        for email in dict.fromkeys(to)
+    ]
+
+
+def queue_broadcast(
+    *,
+    subject: str,
+    html: str,
+    audience: str | None = None,
+    recipients: list[str] | None = None,
+    sender: str | None = None,
+    attachments: list[dict] | None = None,
+    template_id: str = "custom",
+    template_name: str | None = None,
+    category: str = "dispatch",
+    admin_name: str | None = None,
+) -> tuple[Broadcast, int]:
+    """Queue one row per reader; `send_queued_emails` delivers them. Opted-out readers are never queued."""
+    if audience == SUBSCRIBERS_AUDIENCE:
+        emails = subscriber_selectors.list_active_subscriber_emails()
+    else:
+        emails = list(dict.fromkeys(email.strip().lower() for email in recipients or [] if email.strip()))
+        opted_out = subscriber_selectors.opted_out_emails(emails=emails)
+        emails = [email for email in emails if email not in opted_out]
+    with transaction.atomic():
+        broadcast = Broadcast.objects.create(
+            subject=subject,
+            html=html,
+            sender=sender,
+            attachments=attachments or [],
+            template_id=template_id,
+            template_name=template_name,
+            category=category,
+            admin_name=admin_name,
+        )
+        OutboxEmail.objects.bulk_create(
+            OutboxEmail(
+                broadcast=broadcast,
+                recipient_email=email,
+                admin_name=admin_name,
+                subject=subject,
+                template_id=template_id,
+                template_name=template_name,
+                category=category,
+                status=OutboxEmail.Status.QUEUED,
+            )
+            for email in emails
+        )
+    return broadcast, len(emails)
+
+
+def send_queued_emails(*, limit: int = QUEUE_BATCH_SIZE) -> int:
+    """Deliver up to `limit` queued rows. Each row is locked while it sends, so several workers can run at once."""
+    handled = []
+    for _ in range(limit):
+        with transaction.atomic():
+            outbox = (
+                OutboxEmail.objects.select_for_update(skip_locked=True)
+                .filter(status=OutboxEmail.Status.QUEUED)
+                .exclude(id__in=handled)
+                .order_by("attempts", "created_at")
+                .first()
+            )
+            if outbox is None:
+                break
+            handled.append(outbox.id)
+            if subscriber_selectors.opted_out_emails(emails=[outbox.recipient_email]):
+                outbox.status = OutboxEmail.Status.FAILED
+                outbox.error = UNSUBSCRIBED_BEFORE_SENDING
+                outbox.save(update_fields=["status", "error"])
+                continue
+            broadcast = outbox.broadcast
+            _deliver(
+                outbox=outbox,
+                html=broadcast.html,
+                sender=broadcast.sender,
+                attachments=broadcast.attachments,
+                list_unsubscribe=True,
+            )
+    return len(handled)
+
+
+def unsubscribe_token(*, email: str) -> str:
+    return signing.dumps(email.strip().lower(), salt=UNSUBSCRIBE_SALT)
+
+
+def email_from_unsubscribe_token(*, token: str) -> str:
+    try:
+        return signing.loads(token, salt=UNSUBSCRIBE_SALT)
+    except signing.BadSignature as exc:
+        raise InvalidUnsubscribeLinkError from exc
+
+
+def unsubscribe_url(*, email: str) -> str:
+    return f"{settings.SITE_URL}/unsubscribe?token={quote(unsubscribe_token(email=email))}"
+
+
+def reader_values(*, email: str, name: str | None) -> dict[str, str | None]:
+    """The merge-tag values for one reader. Account values are None for readers without an account."""
+    profile = accounts_selectors.find_profile_by_email(email=email)
+    code = profile.referral_code if profile else None
+    return {
+        "recipient_email": email,
+        "recipient_name": _first_name(name or (profile.name if profile else None), email),
+        "unsubscribe_url": unsubscribe_url(email=email),
+        "referral_code": code,
+        "referral_url": f"{settings.SITE_URL}/?ref={quote(code)}" if code else None,
+        "friends_count": str(accounts_selectors.count_referrals_by(profile=profile)) if profile else None,
+        "tokens_left": str(profile.token_balance) if profile else None,
+    }
+
+
+def personalize(html: str, *, email: str, name: str | None) -> str:
+    """Fill the admin console's merge tags for one reader, escaped. A `<!--tc:if tag-->…<!--tc:endif tag-->`
+    block is kept only when the reader has that value, so readers without an account never see made-up ones."""
+    values = reader_values(email=email, name=name)
+    html = OPTIONAL_BLOCK.sub(lambda match: match.group(2) if values.get(match.group(1)) else "", html)
+    for tag, value in values.items():
+        html = html.replace(f"{{{{{tag}}}}}", escape(value or ""))
+    return html
+
+
+def _deliver(
+    *,
+    outbox: OutboxEmail,
+    html: str,
+    sender: str | None = None,
+    reply_to: str | None = None,
+    attachments: list[dict] | None = None,
+    headers: dict | None = None,
+    list_unsubscribe: bool = False,
+) -> OutboxEmail:
+    """Send one outbox row and record the result. A queued row that fails is retried until MAX_SEND_ATTEMPTS."""
+    html = personalize(html, email=outbox.recipient_email, name=outbox.recipient_name)
+    headers = dict(headers or {})
+    if list_unsubscribe:
+        token = quote(unsubscribe_token(email=outbox.recipient_email))
+        headers["List-Unsubscribe"] = f"<{settings.API_URL}/api/subscribers/unsubscribe/?token={token}>"
+        headers["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
+    outbox.attempts += 1
+    outbox.body_preview = outbox.body_preview or _email_body_text(text="", html=html)[:BODY_PREVIEW_LENGTH]
+    try:
+        result = send_email(
+            to=[outbox.recipient_email],
+            subject=outbox.subject,
+            html=html,
+            sender=sender,
+            reply_to=reply_to,
+            attachments=attachments,
+            headers=headers,
+        )
+    except (IntegrationError, IntegrationNotConfiguredError) as exc:
+        logger.warning("Could not send %s email to %s: %s", outbox.template_id, outbox.recipient_email, exc.message)
+        outbox.error = exc.message
+        retry = outbox.broadcast_id is not None and outbox.attempts < MAX_SEND_ATTEMPTS
+        outbox.status = OutboxEmail.Status.QUEUED if retry else OutboxEmail.Status.FAILED
+    else:
+        outbox.provider_message_id = result.get("id")
+        outbox.status = OutboxEmail.Status.SENT
+        outbox.sent_at = timezone.now()
+        outbox.error = None
+    outbox.save()
+    if outbox.status == OutboxEmail.Status.SENT:
+        _alert_when_daily_threshold_is_crossed()
+    return outbox
+
+
+def _alert_when_daily_threshold_is_crossed() -> None:
+    """Alert once, on the email that takes today's count over EMAIL_DAILY_ALERT_THRESHOLD (Brevo's free plan: 300)."""
+    threshold = settings.EMAIL_DAILY_ALERT_THRESHOLD
+    sent_today = OutboxEmail.objects.filter(sent_at__date=timezone.now().date()).count()
+    if sent_today == threshold + 1:
+        message = f"{sent_today} emails sent today (UTC), over EMAIL_DAILY_ALERT_THRESHOLD={threshold}."
+        logger.warning(message)
+        sentry_sdk.capture_message(message, level="warning")
+
+
+def _thread_headers(*, inbox_message_id) -> dict:
+    if not inbox_message_id:
+        return {}
+    original = selectors.get_inbox_message(message_id=inbox_message_id).provider_message_id or ""
+    # Brevo's event id stands in when an email had no Message-ID; only a real Message-ID can be threaded on.
+    return {"In-Reply-To": original, "References": original} if original.startswith("<") else {}
 
 
 def receive_inbound_email(*, message, event_id: str | None = None) -> InboxMessage:
@@ -205,7 +436,7 @@ def send_welcome_email(*, email: str, name: str | None) -> OutboxEmail:
         template_name="Welcome: You're In",
         category="welcome",
         admin_name="Automated · Sign Up Welcome",
-        context={"recipient_name": _first_name(name, email)},
+        context={"recipient_name": _first_name(name, email), "starting_tokens": STARTING_TOKENS},
     )
 
 
@@ -230,7 +461,7 @@ def send_referral_reward_email(
 
 
 def send_story_request_confirmation_email(
-    *, email: str, request_text: str, category: str, request_id: str
+    *, email: str, request_text: str, category: str, request_id: str, requested_on: datetime
 ) -> OutboxEmail:
     return _send_template_email(
         to=email,
@@ -245,6 +476,7 @@ def send_story_request_confirmation_email(
             "request_text": request_text,
             "category": category,
             "request_id": request_id,
+            "requested_on": requested_on,
         },
     )
 
@@ -307,11 +539,7 @@ def _send_template_email(
 ) -> OutboxEmail:
     html = render_to_string(
         f"messaging/emails/{template}.html",
-        {
-            "site_url": settings.SITE_URL,
-            "unsubscribe_url": f"{settings.SITE_URL}/unsubscribe?email={quote(to)}",
-            **context,
-        },
+        {"site_url": settings.SITE_URL, "unsubscribe_url": unsubscribe_url(email=to), **context},
     )
     outbox = OutboxEmail(
         recipient_email=to,
@@ -320,16 +548,8 @@ def _send_template_email(
         template_id=template_id,
         template_name=template_name,
         category=category,
-        status=OutboxEmail.Status.SENT,
-        body_preview=_email_body_text(text="", html=html)[:BODY_PREVIEW_LENGTH],
     )
-    try:
-        outbox.provider_message_id = send_email(to=[to], subject=subject, html=html, sender=sender).get("id")
-    except (IntegrationError, IntegrationNotConfiguredError) as exc:
-        logger.warning("Could not send %s email to %s: %s", template_id, to, exc.message)
-        outbox.status = OutboxEmail.Status.FAILED
-    outbox.save()
-    return outbox
+    return _deliver(outbox=outbox, html=html, sender=sender)
 
 
 def _first_name(name: str | None, email: str) -> str:

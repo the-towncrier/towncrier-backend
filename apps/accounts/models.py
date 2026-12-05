@@ -3,6 +3,8 @@ from django.utils import timezone
 
 from apps.core.models import BaseModel
 
+STARTING_TOKENS = 2
+
 
 class Admin(BaseModel):
     class Role(models.TextChoices):
@@ -28,7 +30,7 @@ class UserProfile(BaseModel):
     email = models.TextField()
     name = models.TextField(default="Storyteller")
     avatar_url = models.TextField(null=True, blank=True)
-    token_balance = models.IntegerField(default=2)
+    token_balance = models.IntegerField(default=STARTING_TOKENS)
     referral_code = models.TextField(null=True, blank=True)
     referred_by = models.TextField(null=True, blank=True)
     status = models.TextField(default="active")
