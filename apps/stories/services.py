@@ -7,13 +7,17 @@ from urllib.parse import quote
 
 from django.conf import settings
 from django.db import transaction
+from django.http import Http404
 from django.utils import timezone
 
 from apps.accounts import selectors as accounts_selectors
+from apps.accounts import services as accounts_services
+from apps.accounts.exceptions import InsufficientTokensError
 from apps.messaging import services as messaging
 from apps.stories import constants, prompts, selectors
 from apps.stories.exceptions import StoryForbiddenError, StoryGenerationFailedError
-from apps.stories.models import UserStory
+from apps.stories.models import StoryUnlock, UserStory
+from apps.stories.serializers import GeneratedStorySerializer
 from integrations import gemini, groq, unsplash
 from integrations.exceptions import IntegrationError
 
@@ -129,7 +133,7 @@ def analyze_topic(*, topic: str) -> dict:
         instruction=prompts.TOPIC_ANALYSIS_INSTRUCTION,
         user_prompt=f'Prompt to analyze: "{topic}"',
         temperature=ANALYSIS_TEMPERATURE,
-        accept=lambda analysis: True,
+        accept=lambda analysis: isinstance(analysis.get("isValid"), bool),
     )
 
 
@@ -139,8 +143,36 @@ def synthesize_story(*, topic: str, context_extract: str = "") -> dict:
         instruction=prompts.STORY_SYNTHESIS_INSTRUCTION,
         user_prompt=f'Topic: "{topic}"\nHistorical Notes & Records:\n{notes}',
         temperature=SYNTHESIS_TEMPERATURE,
-        accept=lambda story: bool(story.get("title") and story.get("chapters")),
+        accept=lambda story: GeneratedStorySerializer(data=story).is_valid(),
     )
+
+
+def synthesize_story_for_reader(*, user, topic: str, context_extract: str = "") -> tuple[dict, int | None]:
+    """Charge one token, but only for a story that passed validation. Admins write for free."""
+    charged = not accounts_selectors.is_admin(user=user)
+    if charged and not accounts_selectors.has_tokens(user_id=user.id):
+        raise InsufficientTokensError
+    story = synthesize_story(topic=topic, context_extract=context_extract)
+    return story, accounts_services.spend_token(user_id=user.id) if charged else None
+
+
+def unlock_story(*, user, slug: str) -> int | None:
+    """Spend one token to unlock a community story, once. Authors, editorial stories and admins are free."""
+    story = selectors.get_published_story_by_slug(slug=slug)
+    if story is None:
+        raise Http404
+    if accounts_selectors.is_admin(user=user):
+        return None
+    profile = accounts_selectors.find_user_profile(user_id=user.id)
+    if str(story.author_id) != str(user.id) and not _is_editorial(story.content):
+        if profile is None:
+            raise InsufficientTokensError
+        with transaction.atomic():
+            _, created = StoryUnlock.objects.get_or_create(user=profile, story=story)
+            if created:
+                accounts_services.spend_token(user_id=profile.id)
+        profile.refresh_from_db(fields=["token_balance"])
+    return profile.token_balance if profile else 0
 
 
 def search_story_images(*, query: str, max_results: int) -> list[dict]:
@@ -226,7 +258,8 @@ def _generate_json(*, instruction: str, user_prompt: str, temperature: float, ac
             except IntegrationError as exc:
                 logger.warning("Groq %s failed: %s", model, exc.message)
                 continue
-            if parsed := _parse_json(text):
+            parsed = _parse_json(text)
+            if parsed is not None and accept(parsed):
                 return parsed
 
     raise StoryGenerationFailedError

@@ -91,7 +91,9 @@ class UserProfileDetailView(APIView):
     def patch(self, request, pk):
         serializer = UserProfileUpdateInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        profile = services.update_user_profile(user_id=pk, **serializer.validated_data)
+        profile = services.update_user_profile(
+            user_id=pk, is_admin=selectors.is_admin(user=request.user), **serializer.validated_data
+        )
         return Response(UserProfileOutputSerializer(profile).data)
 
 

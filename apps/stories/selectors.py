@@ -1,7 +1,7 @@
 from django.db.models import Q, QuerySet
 from django.shortcuts import get_object_or_404
 
-from apps.stories.models import UserStory
+from apps.stories.models import StoryUnlock, UserStory
 
 
 def list_user_stories(*, viewer_id: str | None, is_admin: bool, author_id=None) -> QuerySet[UserStory]:
@@ -44,3 +44,7 @@ def list_published_story_slugs() -> list[str]:
         .order_by("created_at")
         .values_list("slug", flat=True)
     )
+
+
+def list_unlocked_slugs(*, user_id) -> list[str]:
+    return list(StoryUnlock.objects.filter(user_id=user_id).values_list("story__slug", flat=True))

@@ -8,7 +8,7 @@
 | Backend API | Django 5.2, Django REST Framework, drf-spectacular | Google Cloud Run (planned) | this repo |
 | Database | Postgres 18 on Neon (AWS Frankfurt) | Neon | branches: `production`, `staging` |
 | Authentication | Neon Auth (managed Better Auth) | Neon, per branch | see [authentication.md](authentication.md) |
-| Background work | Email queue: `manage.py send_queued_emails` (locally with `--watch`; at launch a Cloud Run job on Cloud Scheduler) | GCP | |
+| Background work | Email queue: `manage.py send_queued_emails` (locally with `--watch`; at launch a Cloud Run job on Cloud Scheduler). Delayed jobs (the end of a donation subscription's grace period): Cloud Tasks calling `POST /api/tasks/...` | GCP | |
 
 External services used by the product: Gemini and Groq (AI story writing), Unsplash and Wikimedia (images), Brevo (email in and out, through django-anymail), Paystack (payments). They are reached only through `integrations/`, except email, which uses Django's mail API with Anymail ([decision 0007](../decisions/0007-brevo-through-anymail.md)) (see [backend-structure.md](backend-structure.md)).
 

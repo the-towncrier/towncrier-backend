@@ -481,7 +481,7 @@ def send_story_request_confirmation_email(
     )
 
 
-def send_donation_thank_you_email(*, email: str, amount: str) -> OutboxEmail:
+def send_donation_thank_you_email(*, email: str, amount: str, cancel_url: str | None = None) -> OutboxEmail:
     return _send_template_email(
         to=email,
         subject="You keep the drum beating",
@@ -490,7 +490,44 @@ def send_donation_thank_you_email(*, email: str, amount: str) -> OutboxEmail:
         template_name="Donation: Keep Drum Beating",
         category="thank_you",
         admin_name="Automated · Support Page",
-        context={"recipient_name": _first_name(None, email), "amount": amount},
+        context={"recipient_name": _first_name(None, email), "amount": amount, "cancel_url": cancel_url},
+    )
+
+
+def send_subscription_payment_failed_email(*, email: str, amount: str, cancel_url: str) -> OutboxEmail:
+    return _send_template_email(
+        to=email,
+        subject="Your monthly gift did not go through",
+        template="subscription_notice",
+        template_id="subscription-payment-failed",
+        template_name="Monthly gift: payment failed",
+        category="thank_you",
+        admin_name="Automated · Monthly gifts",
+        context={
+            "heading": "Your card was declined.",
+            "message": f"Your monthly gift of ₦{amount} did not go through. Paystack will try again. "
+            "If you would rather stop, you can cancel with one click.",
+            "button_label": "Cancel my monthly gift",
+            "button_url": cancel_url,
+        },
+    )
+
+
+def send_subscription_cancelled_email(*, email: str, amount: str) -> OutboxEmail:
+    return _send_template_email(
+        to=email,
+        subject="Your monthly gift is cancelled",
+        template="subscription_notice",
+        template_id="subscription-cancelled",
+        template_name="Monthly gift: cancelled",
+        category="thank_you",
+        admin_name="Automated · Monthly gifts",
+        context={
+            "heading": "Your monthly gift is cancelled.",
+            "message": f"Your monthly gift of ₦{amount} will not be charged again. Thank you for every month you gave.",
+            "button_label": "Give again",
+            "button_url": f"{settings.SITE_URL}/support",
+        },
     )
 
 

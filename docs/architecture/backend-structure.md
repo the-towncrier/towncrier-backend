@@ -85,7 +85,7 @@ Non-JSON responses for crawlers (HTML previews, XML sitemap) are Django `View`s 
 
 - Every model inherits `apps.core.models.BaseModel` (UUID `id`, `created_at`). Override `id` only when it comes from elsewhere (`UserProfile.id` is the auth user id).
 - Ported tables keep their original `db_table` and column names.
-- Choice fields use nested `TextChoices` plus a `CheckConstraint` when the database must enforce them.
+- Every field that holds one of a fixed set of values is a nested `TextChoices`, never a bare `TextField` with a default string. Add a `CheckConstraint` as well so the database rejects a typo, not only the API.
 
 ## URLs
 

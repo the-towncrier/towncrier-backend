@@ -90,7 +90,12 @@ SITE_URL = env("SITE_URL", default="http://localhost:3000").rstrip("/")
 GEMINI_API_KEY = env("GEMINI_API_KEY", default="")
 GROQ_API_KEY = env("GROQ_API_KEY", default="")
 UNSPLASH_ACCESS_KEY = env("UNSPLASH_ACCESS_KEY", default="")
-PAYSTACK_SECRET_KEY = env("PAYSTACK_SECRET_KEY", default="")
+PAYSTACK_TEST_SECRET_KEY = env("PAYSTACK_TEST_SECRET_KEY", default="")
+PAYSTACK_LIVE_SECRET_KEY = env("PAYSTACK_LIVE_SECRET_KEY", default="")
+CLOUD_TASKS_PROJECT = env("CLOUD_TASKS_PROJECT", default="")
+CLOUD_TASKS_LOCATION = env("CLOUD_TASKS_LOCATION", default="europe-west3")
+CLOUD_TASKS_QUEUE = env("CLOUD_TASKS_QUEUE", default="")
+CLOUD_TASKS_SERVICE_ACCOUNT = env("CLOUD_TASKS_SERVICE_ACCOUNT", default="")
 
 EMAIL_BACKEND = "anymail.backends.brevo.EmailBackend"
 ANYMAIL = {
@@ -130,7 +135,14 @@ REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_AUTHENTICATION_CLASSES": ["apps.core.authentication.NeonJWTAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["apps.accounts.permissions.IsAdmin"],
-    "DEFAULT_THROTTLE_RATES": {"topic_analysis": "30/hour", "story_synthesis": "10/hour", "image_search": "60/hour"},
+    "DEFAULT_THROTTLE_RATES": {
+        "topic_analysis": "30/hour",
+        "story_synthesis": "10/hour",
+        "image_search": "60/hour",
+        "checkout": "30/hour",
+        "payment_verify": "60/hour",
+        "subscription_cancel": "20/hour",
+    },
     "EXCEPTION_HANDLER": "apps.core.exceptions.exception_handler",
     "UNAUTHENTICATED_USER": None,
     "COERCE_DECIMAL_TO_STRING": False,
@@ -142,7 +154,13 @@ SPECTACULAR_SETTINGS = {
     "SERVE_INCLUDE_SCHEMA": False,
     "ENUM_NAME_OVERRIDES": {
         "SubscriberStatusEnum": "apps.subscribers.models.NewsletterSubscriber.Status",
+        "UserProfileStatusEnum": "apps.accounts.models.UserProfile.Status",
+        "ReferralStatusEnum": "apps.accounts.models.Referral.Status",
         "StoryRequestStatusEnum": "apps.payments.models.StoryRequest.Status",
+        "StoryRequestCategoryEnum": "apps.payments.models.StoryRequest.Category",
+        "PaymentKindEnum": "apps.payments.models.Payment.Kind",
+        "PaymentStatusEnum": "apps.payments.models.Payment.Status",
+        "TokenPackEnum": "apps.payments.constants.TokenPack",
         "DonationStatusEnum": "apps.payments.models.Donation.Status",
         "InboxMessageStatusEnum": "apps.messaging.models.InboxMessage.Status",
         "OutboxEmailStatusEnum": "apps.messaging.models.OutboxEmail.Status",
