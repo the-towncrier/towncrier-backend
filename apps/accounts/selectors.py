@@ -55,3 +55,7 @@ def find_profile_by_email(*, email: str) -> UserProfile | None:
 
 def count_referrals_by(*, profile: UserProfile) -> int:
     return Referral.objects.filter(referrer_user_id=str(profile.id)).count()
+
+
+def has_tokens(*, user_id) -> bool:
+    return UserProfile.objects.filter(id=user_id, token_balance__gte=1).exists()

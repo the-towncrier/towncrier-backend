@@ -15,6 +15,8 @@ from apps.stories.serializers import (
     StoryImageSearchOutputSerializer,
     StorySynthesisInputSerializer,
     StorySynthesisOutputSerializer,
+    StoryUnlockListOutputSerializer,
+    StoryUnlockOutputSerializer,
     TopicAnalysisInputSerializer,
     TopicAnalysisOutputSerializer,
     UserStoryInputSerializer,
@@ -105,8 +107,10 @@ class StorySynthesisView(APIView):
     def post(self, request):
         serializer = StorySynthesisInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        story = services.synthesize_story(**serializer.validated_data)
-        return Response(StorySynthesisOutputSerializer({"success": True, "story": story}).data)
+        story, token_balance = services.synthesize_story_for_reader(user=request.user, **serializer.validated_data)
+        return Response(
+            StorySynthesisOutputSerializer({"success": True, "story": story, "token_balance": token_balance}).data
+        )
 
 
 class StoryImageSearchView(APIView):
@@ -140,3 +144,21 @@ class SitemapView(View):
         )
         response["Cache-Control"] = "public, s-maxage=3600, stale-while-revalidate=86400"
         return response
+
+
+class StoryUnlockView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    @extend_schema(request=None, responses=StoryUnlockOutputSerializer)
+    def post(self, request, slug):
+        token_balance = services.unlock_story(user=request.user, slug=slug)
+        return Response(StoryUnlockOutputSerializer({"unlocked": True, "token_balance": token_balance}).data)
+
+
+class StoryUnlockListView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    @extend_schema(responses=StoryUnlockListOutputSerializer)
+    def get(self, request):
+        slugs = selectors.list_unlocked_slugs(user_id=request.user.id)
+        return Response(StoryUnlockListOutputSerializer({"slugs": slugs}).data)

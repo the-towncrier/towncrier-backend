@@ -73,6 +73,16 @@ class StorySynthesisInputSerializer(serializers.Serializer):
 class StorySynthesisOutputSerializer(serializers.Serializer):
     success = serializers.BooleanField()
     story = serializers.JSONField()
+    token_balance = serializers.IntegerField(allow_null=True)
+
+
+class StoryUnlockOutputSerializer(serializers.Serializer):
+    unlocked = serializers.BooleanField()
+    token_balance = serializers.IntegerField(allow_null=True)
+
+
+class StoryUnlockListOutputSerializer(serializers.Serializer):
+    slugs = serializers.ListField(child=serializers.CharField())
 
 
 class StoryImageSearchInputSerializer(serializers.Serializer):
@@ -86,3 +96,80 @@ class StoryImageSearchOutputSerializer(serializers.Serializer):
 
 class SocialPreviewInputSerializer(serializers.Serializer):
     slug = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class GeneratedChapterSerializer(serializers.Serializer):
+    title = serializers.CharField()
+    body = serializers.CharField()
+
+
+class GeneratedQuoteSerializer(serializers.Serializer):
+    text = serializers.CharField()
+    by = serializers.CharField()
+    note = serializers.CharField(required=False, allow_blank=True)
+
+
+class GeneratedTimelineItemSerializer(serializers.Serializer):
+    year = serializers.CharField()
+    title = serializers.CharField()
+    body = serializers.CharField()
+
+
+class GeneratedStatSerializer(serializers.Serializer):
+    value = serializers.CharField()
+    label = serializers.CharField()
+
+
+class GeneratedPersonSerializer(serializers.Serializer):
+    name = serializers.CharField()
+    role = serializers.CharField()
+    line = serializers.CharField()
+
+
+class GeneratedFactSerializer(serializers.Serializer):
+    hook = serializers.CharField()
+    reveal = serializers.CharField()
+
+
+class GeneratedClaimSerializer(serializers.Serializer):
+    text = serializers.CharField()
+    real = serializers.BooleanField()
+    why = serializers.CharField()
+
+
+class GeneratedQuizQuestionSerializer(serializers.Serializer):
+    q = serializers.CharField()
+    options = serializers.ListField(child=serializers.CharField(), min_length=2)
+    answer = serializers.IntegerField(min_value=0)
+    why = serializers.CharField(required=False, allow_blank=True)
+
+    def validate(self, attrs):
+        if attrs["answer"] >= len(attrs["options"]):
+            raise serializers.ValidationError({"answer": ["The answer must be one of the options."]})
+        return attrs
+
+
+class GeneratedJourneyStopSerializer(serializers.Serializer):
+    name = serializers.CharField()
+    note = serializers.CharField(required=False, allow_blank=True)
+    x = serializers.FloatField(required=False)
+    y = serializers.FloatField(required=False)
+
+
+class GeneratedStorySerializer(serializers.Serializer):
+    """The shape the model must return. Sections may be missing, but a section that is there must be well formed."""
+
+    title = serializers.CharField()
+    chapters = GeneratedChapterSerializer(many=True, allow_empty=False)
+    quote = GeneratedQuoteSerializer(required=False)
+    timeline = GeneratedTimelineItemSerializer(many=True, required=False)
+    stats = GeneratedStatSerializer(many=True, required=False)
+    people = GeneratedPersonSerializer(many=True, required=False)
+    facts = GeneratedFactSerializer(many=True, required=False)
+    claims = GeneratedClaimSerializer(many=True, required=False)
+    takeaways = serializers.ListField(child=serializers.CharField(), required=False)
+    quiz = GeneratedQuizQuestionSerializer(many=True, required=False)
+    imageSearchKeywords = serializers.ListField(child=serializers.CharField(), required=False)  # noqa: N815
+    hasJourney = serializers.BooleanField(required=False)  # noqa: N815
+    journeyStops = GeneratedJourneyStopSerializer(many=True, required=False)  # noqa: N815
+    hasContrast = serializers.BooleanField(required=False)  # noqa: N815

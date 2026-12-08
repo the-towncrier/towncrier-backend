@@ -180,3 +180,30 @@ def test_referrals_are_admin_only_and_read_only(authenticated_client, admin_clie
     assert authenticated_client.get("/api/referrals/").status_code == 403
     assert [row["referred_email"] for row in admin_client.get("/api/referrals/").json()] == ["friend@x.co"]
     assert admin_client.post("/api/referrals/", {}, format="json").status_code == 405
+
+
+def test_admin_sets_a_profile_status_from_the_known_choices(admin_client):
+    profile = UserProfile.objects.create(id=uuid.uuid4(), email="a@b.co")
+
+    ok = admin_client.patch(f"/api/profiles/{profile.id}/", {"status": "inactive"}, format="json")
+    bad = admin_client.patch(f"/api/profiles/{profile.id}/", {"status": "banana"}, format="json")
+
+    assert ok.json()["status"] == "inactive"
+    assert bad.status_code == 400
+    profile.refresh_from_db()
+    assert profile.status == UserProfile.Status.INACTIVE
+
+
+def test_the_owner_cannot_set_their_own_token_balance(authenticated_client):
+    UserProfile.objects.create(id=READER_ID, email="reader@example.com", token_balance=2)
+
+    response = authenticated_client.patch(f"/api/profiles/{READER_ID}/", {"token_balance": 999}, format="json")
+
+    assert response.status_code == 403
+    assert UserProfile.objects.get().token_balance == 2
+
+
+def test_profile_sync_ignores_a_token_balance_from_the_browser(authenticated_client, sent_emails):
+    authenticated_client.put(f"/api/profiles/{READER_ID}/", {"name": "A", "token_balance": 999}, format="json")
+
+    assert UserProfile.objects.get().token_balance == 2

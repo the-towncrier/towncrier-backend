@@ -41,3 +41,15 @@ class UserStory(BaseModel):
         if kwargs.get("update_fields") is not None:
             kwargs["update_fields"] = {*kwargs["update_fields"], "slug", "updated_at"}
         super().save(*args, **kwargs)
+
+
+class StoryUnlock(BaseModel):
+    user = models.ForeignKey("accounts.UserProfile", on_delete=models.CASCADE, related_name="story_unlocks")
+    story = models.ForeignKey(UserStory, on_delete=models.CASCADE, related_name="unlocks")
+
+    class Meta:
+        db_table = "story_unlocks"
+        constraints = [models.UniqueConstraint(fields=["user", "story"], name="story_unlocks_user_story_uniq")]
+
+    def __str__(self):
+        return f"{self.user_id} unlocked {self.story_id}"

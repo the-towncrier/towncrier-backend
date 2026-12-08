@@ -5,7 +5,7 @@ import pytest
 from django.db import connection
 
 from apps.accounts import selectors, services
-from apps.accounts.exceptions import AdminAlreadyExistsError
+from apps.accounts.exceptions import AdminAlreadyExistsError, InsufficientTokensError, TokenBalanceForbiddenError
 from apps.accounts.models import Admin, Referral, UserProfile
 from apps.core.authentication import NeonUser
 from apps.messaging.models import OutboxEmail
@@ -147,7 +147,7 @@ def test_unknown_referral_codes_are_ignored(sent_emails):
 def test_update_profile_changes_only_given_fields():
     profile = UserProfile.objects.create(id=uuid.uuid4(), email="a@b.co", token_balance=2, status="active")
 
-    services.update_user_profile(user_id=profile.id, token_balance=9)
+    services.update_user_profile(user_id=profile.id, is_admin=True, token_balance=9)
 
     profile.refresh_from_db()
     assert profile.token_balance == 9
@@ -194,3 +194,47 @@ def test_seed_super_admin_command_needs_the_env_settings(settings):
 
     with pytest.raises(CommandError):
         call_command("seed_super_admin")
+
+
+def test_spending_a_token_takes_exactly_one(db):
+    profile = UserProfile.objects.create(id=uuid.uuid4(), email="a@b.co", token_balance=2)
+
+    assert services.spend_token(user_id=profile.id) == 1
+
+    profile.refresh_from_db()
+    assert profile.token_balance == 1
+
+
+def test_spending_with_no_tokens_is_refused_and_the_balance_never_goes_negative(db):
+    profile = UserProfile.objects.create(id=uuid.uuid4(), email="a@b.co", token_balance=1)
+    services.spend_token(user_id=profile.id)
+
+    with pytest.raises(InsufficientTokensError):
+        services.spend_token(user_id=profile.id)
+
+    profile.refresh_from_db()
+    assert profile.token_balance == 0
+
+
+def test_spending_without_a_profile_is_refused(db):
+    with pytest.raises(InsufficientTokensError):
+        services.spend_token(user_id=uuid.uuid4())
+
+
+def test_only_an_admin_can_change_a_token_balance(db):
+    profile = UserProfile.objects.create(id=uuid.uuid4(), email="a@b.co", token_balance=2)
+
+    with pytest.raises(TokenBalanceForbiddenError):
+        services.update_user_profile(user_id=profile.id, is_admin=False, token_balance=99)
+
+    profile.refresh_from_db()
+    assert profile.token_balance == 2
+
+
+def test_an_owner_can_still_change_their_other_fields(db):
+    profile = UserProfile.objects.create(id=uuid.uuid4(), email="a@b.co")
+
+    services.update_user_profile(user_id=profile.id, is_admin=False, status="inactive")
+
+    profile.refresh_from_db()
+    assert profile.status == "inactive"

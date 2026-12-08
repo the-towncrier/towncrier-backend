@@ -21,7 +21,11 @@ Read in `config/settings.py` via django-environ. Locally they come from `.env` (
 | `BREVO_API_KEY` | for email | empty | Brevo v3 API key (`xkeysib-…`, not an SMTP key). Sending, and fetching inbound attachments. Secret. |
 | `BREVO_SENDER_NAME` | no | `The Towncrier` | Display name when a caller gives none. |
 | `BREVO_SENDER_EMAIL` | no | `info@thetowncrier.fyi` | The one mailbox every email is sent from. Must be a real mailbox on the authenticated domain. |
-| `PAYSTACK_SECRET_KEY` | no | empty | Live refunds; when empty, billing actions are recorded only. Secret. |
+| `PAYSTACK_TEST_SECRET_KEY` | no | empty | Paystack key used when `ENVIRONMENT` is not `production` (local, Staging). When the key in use is empty, billing actions are recorded only. Secret. |
+| `PAYSTACK_LIVE_SECRET_KEY` | in production | empty | Paystack key used when `ENVIRONMENT=production`. Secret. |
+| `CLOUD_TASKS_PROJECT` / `CLOUD_TASKS_QUEUE` | for background tasks | empty | Google Cloud project and Cloud Tasks queue that run delayed jobs (the subscription grace-period expiry). When either, or the service account, is empty, tasks are logged and not queued. |
+| `CLOUD_TASKS_LOCATION` | no | `europe-west3` | Region of the queue. |
+| `CLOUD_TASKS_SERVICE_ACCOUNT` | for background tasks | empty | Email of the service account Cloud Tasks signs its calls with. The task endpoints accept only a Google token for this account with `API_URL` as audience; with it empty they refuse every request. |
 | `ANYMAIL_WEBHOOK_SECRET` | for webhooks | empty | `user:password` that Brevo sends as basic auth (`https://user:password@host/anymail/brevo/…`). Without it the tracking and inbound webhooks refuse every request. Secret. |
 | `API_URL` | no | `http://localhost:8000` | Public origin of this API. Used in the one-click `List-Unsubscribe` header of newsletters, which mail apps call directly. |
 | `EMAIL_DAILY_ALERT_THRESHOLD` | no | `300` | When the emails sent today (UTC) go over this number, the server logs a warning and sends one Sentry alert. 300 is Brevo's free daily limit; raise it when the Brevo plan changes. Counts only emails in the outbox, not Neon Auth's sign-in codes. |

@@ -1,3 +1,4 @@
+import json
 import uuid
 
 import pytest
@@ -199,3 +200,85 @@ def test_sitemap_lists_static_routes_default_stories_and_published_user_stories(
     assert "https://site.test/story/archived" not in locations
     assert "https://site.test/story/draft" not in locations
     assert len(locations) == len(set(locations))
+
+
+@pytest.mark.parametrize(
+    "story",
+    [
+        {"title": "Festac", "chapters": [{"title": "One"}]},
+        {"title": "Festac", "chapters": ["One"]},
+        {"title": "Festac", "chapters": [{"title": "One", "body": "Text"}], "stats": [{"value": "1977"}]},
+        {
+            "title": "Festac",
+            "chapters": [{"title": "One", "body": "Text"}],
+            "quiz": [{"q": "Q", "options": ["a", "b"], "answer": 5}],
+        },
+        {
+            "title": "Festac",
+            "chapters": [{"title": "One", "body": "Text"}],
+            "claims": [{"text": "T", "real": "maybe", "why": "W"}],
+        },
+    ],
+    ids=[
+        "chapter-without-body",
+        "chapter-not-an-object",
+        "stat-without-label",
+        "quiz-answer-out-of-range",
+        "claim-not-boolean",
+    ],
+)
+def test_synthesis_rejects_stories_with_broken_shapes(gemini_calls, story):
+    queue, calls = gemini_calls
+    queue.extend([json.dumps(story), VALID_STORY])
+
+    assert services.synthesize_story(topic="Festac")["title"] == "Festac"
+    assert len(calls) == 2
+
+
+def test_synthesis_accepts_a_complete_story(gemini_calls):
+    queue, _ = gemini_calls
+    complete = {
+        "title": "Festac",
+        "short": "Festac",
+        "kicker": "Culture - Lagos",
+        "hook": "A festival.",
+        "summary": "A festival of Black art.",
+        "year": 1977,
+        "period": "1970s",
+        "place": "Lagos, Nigeria",
+        "chapters": [{"title": "One", "body": "Text"}],
+        "quote": {"text": "Q", "by": "Someone", "note": "N"},
+        "timeline": [{"year": "1977", "title": "Opens", "body": "It opens."}],
+        "stats": [{"value": "60K", "label": "People"}],
+        "people": [{"name": "A", "role": "Artist", "line": "A line."}],
+        "facts": [{"hook": "H", "reveal": "R"}],
+        "claims": [{"text": "T", "real": True, "why": "W"}],
+        "takeaways": ["One"],
+        "quiz": [{"q": "Q", "options": ["a", "b", "c"], "answer": 1, "why": "W"}],
+        "imageSearchKeywords": ["Festac 77"],
+        "hasJourney": False,
+        "journeyStops": [],
+        "hasContrast": False,
+    }
+    queue.append(json.dumps(complete))
+
+    assert services.synthesize_story(topic="Festac") == complete
+
+
+def test_a_topic_check_that_does_not_say_valid_or_not_fails_closed(gemini_calls, groq_calls):
+    queue, _ = gemini_calls
+    queue.extend(['{"reason": "unsure"}'] * len(services.GEMINI_MODELS))
+    groq_queue, _ = groq_calls
+    groq_queue.extend(['{"reason": "unsure"}'] * len(services.GROQ_MODELS))
+
+    with pytest.raises(StoryGenerationFailedError):
+        services.analyze_topic(topic="Festac")
+
+
+def test_groq_output_is_checked_too(gemini_calls, groq_calls):
+    gemini_queue, _ = gemini_calls
+    gemini_queue.extend([IntegrationError(upstream_status=400)] * len(services.GEMINI_MODELS))
+    groq_queue, _ = groq_calls
+    groq_queue.extend(['{"title": "Festac", "chapters": []}', VALID_STORY])
+
+    assert services.synthesize_story(topic="Festac")["title"] == "Festac"

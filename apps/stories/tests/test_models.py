@@ -1,8 +1,10 @@
 import uuid
 
 import pytest
+from django.db import IntegrityError, transaction
 
-from apps.stories.models import UserStory, default_slug
+from apps.accounts.models import UserProfile
+from apps.stories.models import StoryUnlock, UserStory, default_slug
 
 
 def test_default_slug_replaces_non_alphanumerics_and_appends_id_prefix():
@@ -35,3 +37,12 @@ def test_save_refreshes_updated_at():
     story.refresh_from_db()
 
     assert story.updated_at > first_updated_at
+
+
+def test_a_story_can_be_unlocked_by_a_reader_only_once(db):
+    reader = UserProfile.objects.create(id=uuid.uuid4(), email="a@b.co")
+    story = UserStory.objects.create(author_id=uuid.uuid4(), title="Zuma", prompt="Zuma")
+    StoryUnlock.objects.create(user=reader, story=story)
+
+    with pytest.raises(IntegrityError), transaction.atomic():
+        StoryUnlock.objects.create(user=reader, story=story)

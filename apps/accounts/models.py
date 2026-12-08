@@ -26,6 +26,10 @@ class Admin(BaseModel):
 
 
 class UserProfile(BaseModel):
+    class Status(models.TextChoices):
+        ACTIVE = "active", "Active"
+        INACTIVE = "inactive", "Inactive"
+
     id = models.UUIDField(primary_key=True)
     email = models.TextField()
     name = models.TextField(default="Storyteller")
@@ -33,28 +37,39 @@ class UserProfile(BaseModel):
     token_balance = models.IntegerField(default=STARTING_TOKENS)
     referral_code = models.TextField(null=True, blank=True)
     referred_by = models.TextField(null=True, blank=True)
-    status = models.TextField(default="active")
+    status = models.TextField(choices=Status.choices, default=Status.ACTIVE)
     last_active_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
         db_table = "user_profiles"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(status__in=["active", "inactive"]), name="user_profiles_status_check"
+            ),
+        ]
 
     def __str__(self):
         return self.email
 
 
 class Referral(BaseModel):
+    class Status(models.TextChoices):
+        COMPLETED = "completed", "Completed"
+
     referrer_code = models.TextField()
     referrer_user_id = models.TextField(null=True, blank=True)
     referrer_email = models.TextField(null=True, blank=True)
     referred_email = models.TextField()
     tokens_awarded = models.IntegerField(default=1)
-    status = models.TextField(default="completed")
+    status = models.TextField(choices=Status.choices, default=Status.COMPLETED)
 
     class Meta:
         db_table = "referrals"
         indexes = [models.Index(fields=["referrer_code"], name="referrals_code_idx")]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(status__in=["completed"]), name="referrals_status_check")
+        ]
 
     def __str__(self):
         return f"{self.referrer_code} -> {self.referred_email}"

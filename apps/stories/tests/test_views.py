@@ -45,7 +45,13 @@ def test_topic_analysis_requires_a_topic(authenticated_client):
     assert response.json()["error"]["details"] == {"topic": ["This field is required."]}
 
 
-def test_story_synthesis_returns_the_story(authenticated_client, gemini_returns):
+@pytest.fixture
+def reader(db):
+    return UserProfile.objects.create(id=READER_ID, email="reader@example.com", token_balance=4)
+
+
+@pytest.mark.usefixtures("reader")
+def test_story_synthesis_returns_the_story_and_charges_one_token(authenticated_client, gemini_returns):
     story = {"title": "Festac", "chapters": [{"title": "One", "body": "Text"}]}
     gemini_returns(json.dumps(story))
 
@@ -54,17 +60,38 @@ def test_story_synthesis_returns_the_story(authenticated_client, gemini_returns)
     )
 
     assert response.status_code == 200
-    assert response.json() == {"success": True, "story": story}
+    assert response.json() == {"success": True, "story": story, "token_balance": 3}
+    assert UserProfile.objects.get().token_balance == 3
 
 
-@pytest.mark.usefixtures("every_model_fails")
-def test_story_synthesis_failure_is_a_502(authenticated_client, monkeypatch):
+@pytest.mark.usefixtures("every_model_fails", "reader")
+def test_story_synthesis_failure_is_a_502_and_is_not_charged(authenticated_client, monkeypatch):
     monkeypatch.setattr("apps.stories.services.time.sleep", lambda _seconds: None)
 
     response = authenticated_client.post("/api/stories/synthesis/", {"topic": "Festac"}, format="json")
 
     assert response.status_code == 502
     assert response.json()["error"]["code"] == "story_generation_failed"
+    assert UserProfile.objects.get().token_balance == 4
+
+
+def test_story_synthesis_without_tokens_is_refused_before_the_model_is_called(authenticated_client, monkeypatch):
+    UserProfile.objects.create(id=READER_ID, email="reader@example.com", token_balance=0)
+    monkeypatch.setattr(gemini, "generate_text", lambda **kwargs: pytest.fail("the model was called"))
+
+    response = authenticated_client.post("/api/stories/synthesis/", {"topic": "Festac"}, format="json")
+
+    assert response.status_code == 402
+    assert response.json()["error"]["code"] == "insufficient_tokens"
+
+
+def test_story_synthesis_is_free_for_admins(admin_client, gemini_returns):
+    gemini_returns(json.dumps({"title": "T", "chapters": [{"title": "One", "body": "Text"}]}))
+
+    response = admin_client.post("/api/stories/synthesis/", {"topic": "T"}, format="json")
+
+    assert response.status_code == 200
+    assert response.json()["token_balance"] is None
 
 
 def test_image_search_returns_results(authenticated_client, monkeypatch):
@@ -144,7 +171,8 @@ def test_ai_and_image_endpoints_need_sign_in(api_client, method, path):
 
 
 def test_story_synthesis_is_limited_to_ten_an_hour(authenticated_client, gemini_returns):
-    gemini_returns(json.dumps({"title": "T", "chapters": [{"title": "One"}]}))
+    UserProfile.objects.create(id=READER_ID, email="reader@example.com", token_balance=20)
+    gemini_returns(json.dumps({"title": "T", "chapters": [{"title": "One", "body": "Text"}]}))
 
     statuses = [
         authenticated_client.post("/api/stories/synthesis/", {"topic": "T"}, format="json").status_code
@@ -373,3 +401,78 @@ def test_changing_someone_elses_story_is_forbidden(authenticated_client, method)
     response = getattr(authenticated_client, method)("/api/user-stories/z/", {"status": "draft"}, format="json")
 
     assert response.status_code == 403
+
+
+UNLOCK_URL = "/api/stories/zuma-rock/unlock/"
+
+
+def community_story(slug="zuma-rock", **fields):
+    return UserStory.objects.create(
+        author_id=fields.pop("author_id", uuid.uuid4()),
+        title="Zuma",
+        prompt="Zuma",
+        slug=slug,
+        is_published=fields.pop("is_published", True),
+        **fields,
+    )
+
+
+@pytest.mark.usefixtures("reader")
+def test_unlocking_a_community_story_costs_one_token_once(authenticated_client):
+    community_story()
+
+    first = authenticated_client.post(UNLOCK_URL)
+    second = authenticated_client.post(UNLOCK_URL)
+
+    assert first.status_code == 200
+    assert first.json() == {"unlocked": True, "token_balance": 3}
+    assert second.json() == {"unlocked": True, "token_balance": 3}
+    assert UserProfile.objects.get().token_balance == 3
+    assert authenticated_client.get("/api/stories/unlocks/").json() == {"slugs": ["zuma-rock"]}
+
+
+def test_unlocking_without_tokens_is_refused_and_not_recorded(authenticated_client):
+    UserProfile.objects.create(id=READER_ID, email="reader@example.com", token_balance=0)
+    community_story()
+
+    response = authenticated_client.post(UNLOCK_URL)
+
+    assert response.status_code == 402
+    assert authenticated_client.get("/api/stories/unlocks/").json() == {"slugs": []}
+
+
+@pytest.mark.usefixtures("reader")
+def test_a_reader_unlocks_their_own_story_for_free(authenticated_client):
+    community_story(author_id=READER_ID)
+
+    response = authenticated_client.post(UNLOCK_URL)
+
+    assert response.json() == {"unlocked": True, "token_balance": 4}
+
+
+@pytest.mark.usefixtures("reader")
+def test_an_editorial_story_is_free(authenticated_client):
+    community_story(content={"story": {"isEditorial": True}})
+
+    assert authenticated_client.post(UNLOCK_URL).json()["token_balance"] == 4
+
+
+def test_admins_unlock_without_paying(admin_client):
+    community_story()
+
+    response = admin_client.post(UNLOCK_URL)
+
+    assert response.json() == {"unlocked": True, "token_balance": None}
+
+
+@pytest.mark.usefixtures("reader")
+def test_a_story_that_is_not_published_cannot_be_unlocked(authenticated_client):
+    community_story(is_published=False)
+
+    assert authenticated_client.post(UNLOCK_URL).status_code == 404
+    assert authenticated_client.post("/api/stories/nope/unlock/").status_code == 404
+
+
+def test_unlocking_needs_sign_in(api_client):
+    assert api_client.post(UNLOCK_URL).status_code == 401
+    assert api_client.get("/api/stories/unlocks/").status_code == 401

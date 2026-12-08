@@ -3,7 +3,7 @@ from django.db.models import F
 from django.utils import timezone
 
 from apps.accounts import selectors
-from apps.accounts.exceptions import AdminAlreadyExistsError
+from apps.accounts.exceptions import AdminAlreadyExistsError, InsufficientTokensError, TokenBalanceForbiddenError
 from apps.accounts.models import Admin, Referral, UserProfile
 from apps.messaging import services as messaging
 from integrations import neon_auth
@@ -82,7 +82,21 @@ def _credit_referrer(*, profile: UserProfile) -> UserProfile | None:
     return referrer
 
 
-def update_user_profile(*, user_id, **fields) -> UserProfile:
+def credit_tokens(*, user_id, tokens: int) -> None:
+    UserProfile.objects.filter(id=user_id).update(token_balance=F("token_balance") + tokens)
+
+
+def spend_token(*, user_id) -> int:
+    """Take one token in a single statement, so two requests at once cannot spend the same one."""
+    spent = UserProfile.objects.filter(id=user_id, token_balance__gte=1).update(token_balance=F("token_balance") - 1)
+    if not spent:
+        raise InsufficientTokensError
+    return UserProfile.objects.values_list("token_balance", flat=True).get(id=user_id)
+
+
+def update_user_profile(*, user_id, is_admin: bool, **fields) -> UserProfile:
+    if "token_balance" in fields and not is_admin:
+        raise TokenBalanceForbiddenError
     profile = selectors.get_user_profile(user_id=user_id)
     for name, value in fields.items():
         setattr(profile, name, value)

@@ -29,12 +29,12 @@ class AdminOutputSerializer(serializers.ModelSerializer):
 class UserProfileSyncInputSerializer(serializers.ModelSerializer):
     class Meta:
         model = UserProfile
-        fields = ("name", "avatar_url", "token_balance", "referred_by", "status")
+        fields = ("name", "avatar_url", "referred_by", "status")
 
 
 class UserProfileUpdateInputSerializer(serializers.Serializer):
     token_balance = serializers.IntegerField(required=False)
-    status = serializers.CharField(required=False)
+    status = serializers.ChoiceField(choices=UserProfile.Status.choices, required=False)
 
 
 class UserProfileListInputSerializer(serializers.Serializer):

@@ -127,12 +127,20 @@ See section 5 of `../towncrier-frontend/docs/audit-2026-11.md`.
 - Admin emails carry only real values: per-reader merge tags (`{{recipient_name}}`, `{{referral_code}}`, `{{referral_url}}`, `{{friends_count}}`, `{{tokens_left}}`) are filled from the reader's account, and `<!--tc:if tag-->…<!--tc:endif tag-->` blocks are dropped for readers without that value. The request confirmation shows the real request date, the welcome email the real starting tokens (`STARTING_TOKENS`), and the donation thank-you no longer shows a made-up budget split.
 - Sentry is wired (`SENTRY_DSN`, off when empty). When today's sent emails go over `EMAIL_DAILY_ALERT_THRESHOLD` (300, Brevo's free limit), the server logs a warning and sends one Sentry message.
 
+## Fixed in Phase 3, money (2026-12-07)
+
+- Payments are created and confirmed on the server (C5). `POST /api/payments/checkout/` records a `Payment` with the price the server expects (token packs, minimums come from `GET /api/payments/prices/`); the browser opens Paystack with that reference. Only a Paystack-confirmed payment delivers anything, through one idempotent `fulfil_payment`, reached by the signed webhook (`POST /api/payments/paystack/webhook/`) or `POST /api/payments/<reference>/verify/`. Wrong amount or currency delivers nothing. No queue: the webhook works inline and relies on Paystack's retries.
+- The browser can no longer write donations or story requests (`POST /api/donations/` and `POST /api/story-requests/` are gone).
+- Token balances belong to the server (C7, H1, M5): only an admin can `PATCH` a balance, profile sync ignores it, and spending is one atomic `UPDATE`. Writing a story charges one token, after the story passes validation (H17, H18); a reader without a token gets 402 `insufficient_tokens`.
+- Story unlocks are server rows (H5): `POST /api/stories/<slug>/unlock/` spends one token, once; `GET /api/stories/unlocks/` lists them. Authors, editorial stories and admins are free.
+- A refused Paystack refund is a 502 and changes nothing (H13); a full refund marks the `Payment` refunded.
+- Monthly donations are real Paystack subscriptions (H16): any amount, one plan per amount made on first use (`DonationPlan`), webhook events move a `DonationSubscription` through legal states only, a failed charge starts a 4-day grace period ended by a Cloud Task (`POST /api/tasks/expire-subscription-grace/`, Google-signed token), and donors cancel with the signed link in their email (`POST /api/donations/subscriptions/cancel/`). Admin cancel works from a payment or renewal reference.
+- Every fixed value on a model is a `TextChoices` with a database check constraint.
+
 ## Known bugs ported as-is
 
 Full list with evidence: `../towncrier-frontend/docs/audit-2026-11.md`. Those still open in code that runs here or talks to here:
 
-- Token balances are written as absolute values by the client (owner or admin may `PATCH` them) until Phase 3 (Money).
-- Payments are trusted from the browser; nothing verifies them with Paystack. Billing actions report success even when the refund fails.
 - Inbound cleaning deletes the words "null" and "undefined".
 - Reply attachments are downloaded from Brevo but not stored; the inbox keeps only the text.
 - Gemini model order is unchanged; on 2026-11-28 the first two models hung, so topic analysis often exceeds the frontend's 25 s limit.
@@ -145,4 +153,10 @@ Phase 1 was clicked through in the browser with a temporary sign-in bypass (remo
 - A real broadcast and a story newsletter through the queue, and Gmail's one-click unsubscribe (needs `API_URL` reachable from the internet, so a tunnel or the deploy).
 - Google sign-in (needs a real Google account in the browser).
 - Neon Auth's password-reset code (the sign-up verification code was checked on Staging).
-- Paystack checkout (no keys set locally).
+- Phase 3 was clicked through on 2026-12-07 in the browser against Paystack test mode through a Cloudflare tunnel: one-time and monthly gifts, the cancel link, story requests (paid and declined), token packs, a paid unlock, a Studio charge, the out-of-tokens modal, webhook replay and a forged signature. Still not verified, for further work:
+  - **Paystack-delivered webhooks.** The dashboard webhook URL was never set, so every event was a signed payload I sent myself (`charge.success` came through `verify`, `subscription.create` and `subscription.not_renew` were posted by hand). Real delivery, event ordering and Paystack's retries are untested. To check: set the test-mode webhook to a tunnel, pay, and watch `PaystackEvent` rows reach `processed`.
+  - **Failed monthly charge and grace period.** `invoice.payment_failed`, the 4-day grace timer, `POST /api/tasks/expire-subscription-grace/` with a real Google-signed token, and the Cloud Task itself (Cloud Tasks is only in tests, with fakes). Paystack test mode cannot easily fail a renewal on demand; the realistic check is on Staging with a Cloud Tasks queue and a shortened grace period.
+  - **Real monthly renewals.** Only the first subscription charge was seen; a later `charge.success` for the same subscription (renewal receipts, `Payment` rows with a `subscription`) has not run against Paystack.
+  - **Admin billing screen.** Refund, cancel-subscription and the 502 message when Paystack refuses a refund were tested through the API and unit tests only, not clicked in `AdminDashboard`.
+  - **Studio failure handling.** When topic analysis or synthesis fails upstream (Gemini and Groq both failed in one run), the Studio saved a free fallback draft instead of showing the error. No token is charged, but the reader is not told. Belongs to Phase 4 (moving the pipeline server-side).
+  - **Live Paystack key.** Nothing was run with `pk_live`/`sk_live`; the first real payment and refund are a launch step in `launch.md`.
