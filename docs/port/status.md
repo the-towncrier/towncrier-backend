@@ -140,7 +140,7 @@ See section 5 of `../towncrier-frontend/docs/audit-2026-11.md`.
 
 - A story is one server job (`StoryGeneration`): `POST /api/stories/generations/` takes the token at once and answers 202; `GET /api/stories/generations/` and `GET /api/stories/generations/<id>/` show its status and step (1 checking topic, 2 researching, 3 writing, 4 finding photos, 5 laying out). One job at a time per reader (409 `story_generation_in_progress`, enforced by the database). A rejected topic or a failed job gives the token back and emails the reader why, with suggestions for a rejected topic. Editorial jobs (admin regenerate, draft from a request) are admin-only and send no email.
 - Cloud Tasks runs each job (`POST /api/tasks/run-story-generation/`); without it, `manage.py run_story_generations` runs queued jobs. Both end jobs stuck for 10 minutes and refund them.
-- Research comes from Wikipedia; photos are real and credited only: Wikimedia Commons, Openverse (commercial licences), Wikipedia lead images that are Commons files, and Unsplash for a "today" photo. Nothing is drawn or made up; a section without real material is left out. Each photo keeps its creator, licence and source.
+- Research comes from Wikipedia; photos are real and credited only: Wikimedia Commons, Openverse (commercial licences), Europeana (open licences, credited to the museum or archive), Wikipedia lead images that are Commons files, and Unsplash for a "today" photo. Nothing is drawn or made up; a section without real material is left out. Each photo keeps its creator, licence and source.
 - The server saves the section order (`templatePlan.sequence`); the browser picks each section's look.
 - Gemini gets 45 s per model and 120 s in all, with 8192 output tokens (M11, M12); an answer cut off at the limit counts as a failure. The old `topic-analysis`, `synthesis` and `images` endpoints are gone.
 
@@ -150,7 +150,6 @@ Full list with evidence: `../towncrier-frontend/docs/audit-2026-11.md`. Those st
 
 - Inbound cleaning deletes the words "null" and "undefined".
 - Reply attachments are downloaded from Brevo but not stored; the inbox keeps only the text.
-- Gemini model order is unchanged; on 2026-11-28 the first two models hung, so topic analysis often exceeds the frontend's 25 s limit.
 
 ## Not verified
 
@@ -165,5 +164,4 @@ Phase 1 was clicked through in the browser with a temporary sign-in bypass (remo
   - **Failed monthly charge and grace period.** `invoice.payment_failed`, the 4-day grace timer, `POST /api/tasks/expire-subscription-grace/` with a real Google-signed token, and the Cloud Task itself (Cloud Tasks is only in tests, with fakes). Paystack test mode cannot easily fail a renewal on demand; the realistic check is on Staging with a Cloud Tasks queue and a shortened grace period.
   - **Real monthly renewals.** Only the first subscription charge was seen; a later `charge.success` for the same subscription (renewal receipts, `Payment` rows with a `subscription`) has not run against Paystack.
   - **Admin billing screen.** Refund, cancel-subscription and the 502 message when Paystack refuses a refund were tested through the API and unit tests only, not clicked in `AdminDashboard`.
-  - **Studio failure handling.** When topic analysis or synthesis fails upstream (Gemini and Groq both failed in one run), the Studio saved a free fallback draft instead of showing the error. No token is charged, but the reader is not told. Belongs to Phase 4 (moving the pipeline server-side).
   - **Live Paystack key.** Nothing was run with `pk_live`/`sk_live`; the first real payment and refund are a launch step in `launch.md`.

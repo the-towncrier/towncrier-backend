@@ -8,6 +8,7 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from pathlib import PurePosixPath
 from urllib.parse import quote, unquote, urlparse
 
 from django.conf import settings
@@ -28,7 +29,7 @@ from apps.stories.exceptions import (
 )
 from apps.stories.models import StoryGeneration, StoryUnlock, UserStory
 from apps.stories.serializers import GeneratedStorySerializer
-from integrations import cloud_tasks, gemini, groq, openverse, unsplash, wikipedia
+from integrations import cloud_tasks, europeana, gemini, groq, openverse, unsplash, wikipedia
 from integrations.exceptions import IntegrationError, IntegrationNotConfiguredError
 
 logger = logging.getLogger(__name__)
@@ -555,10 +556,16 @@ def _collect_photos(*, title: str, analysis: dict, written: dict, wiki: dict | N
     with ThreadPoolExecutor(max_workers=IMAGE_SEARCH_WORKERS) as pool:
         commons = [pool.submit(_safely, _commons_photos, query) for query in queries]
         openverse_results = [pool.submit(_safely, _openverse_photos, query) for query in queries]
+        europeana_results = [pool.submit(_safely, _europeana_photos, query) for query in queries]
         portraits = {name: pool.submit(_safely, _portrait, name) for name in names if name}
         modern = pool.submit(_safely, _unsplash_photos, place) if written.get("hasContrast") else None
 
-    per_query = [first.result() + second.result() for first, second in zip(commons, openverse_results, strict=True)]
+    per_query = [
+        commons_found.result() + openverse_found.result() + europeana_found.result()
+        for commons_found, openverse_found, europeana_found in zip(
+            commons, openverse_results, europeana_results, strict=True
+        )
+    ]
     lead = _commons_photo_from_page(page=wiki)
     photos = _unique_photos([*([lead] if lead else []), *_interleave(per_query)])[:MAX_STORY_PHOTOS]
     found_portraits = {name: future.result()[0] for name, future in portraits.items() if future.result()}
@@ -625,6 +632,41 @@ def _openverse_license(result: dict) -> str:
     if code in constants.OPENVERSE_LICENSE_NAMES:
         return constants.OPENVERSE_LICENSE_NAMES[code]
     return f"CC {code.upper()} {result.get('license_version') or ''}".strip()
+
+
+def _europeana_photos(query: str) -> list[dict]:
+    photos = []
+    for item in europeana.search_images(query=query, rows=PHOTO_RESULTS_PER_QUERY):
+        src, rights = _first(item.get("edmIsShownBy")), _first(item.get("rights"))
+        provider = _first(item.get("dataProvider"))
+        # Museum links often have no extension (image servers); skip only files known not to be web images.
+        extension = PurePosixPath(urlparse(src).path).suffix.lower().lstrip(".")
+        if not src or not rights or extension not in ("", *constants.PHOTO_FILE_TYPES):
+            continue
+        creator = _first(item.get("dcCreator"))
+        photos.append(
+            _photo(
+                src=src,
+                caption=_first(item.get("title")),
+                creator="" if creator.startswith("http") else creator,
+                license_name=_europeana_license(rights),
+                license_url=rights,
+                source=f"Europeana ({provider})" if provider else "Europeana",
+                source_url=_text(item.get("guid")).split("?")[0],
+            )
+        )
+    return photos
+
+
+def _europeana_license(rights_url: str) -> str:
+    if rights_url in constants.EUROPEANA_LICENSE_NAMES:
+        return constants.EUROPEANA_LICENSE_NAMES[rights_url]
+    match = re.search(r"creativecommons\.org/licenses/([a-z-]+)/([\d.]+)", rights_url)
+    return f"CC {match[1].upper()} {match[2]}" if match else "See source"
+
+
+def _first(values) -> str:
+    return _text(values[0]) if isinstance(values, list) and values else ""
 
 
 def _unsplash_photos(query: str) -> list[dict]:

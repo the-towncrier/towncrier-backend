@@ -83,6 +83,10 @@ curl -X POST https://api.openverse.org/v1/auth_tokens/register/ \
 
 The answer holds `client_id` and `client_secret`; Openverse never shows them again. Put them in `.env` as `OPENVERSE_CLIENT_ID` and `OPENVERSE_CLIENT_SECRET`, then click the link in Openverse's email: until then the application has anonymous limits. The server exchanges them for an access token and caches it until shortly before it expires.
 
+## Europeana image search
+
+Request a key at https://pro.europeana.eu/page/get-api (a personal key is enough for development) and put it in `.env` as `EUROPEANA_API_KEY`. Without it the source is skipped. The server asks only for openly licensed images (CC0, public domain, CC BY, CC BY-SA) and credits the museum or archive on each photo.
+
 ## Production image
 
 ```sh

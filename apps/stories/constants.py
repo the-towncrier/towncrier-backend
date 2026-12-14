@@ -168,6 +168,10 @@ EXPEDITION_PATTERN = (
 PHOTO_MIME_TYPES = ("image/jpeg", "image/png", "image/webp")
 PHOTO_FILE_TYPES = ("jpg", "jpeg", "png", "webp")
 OPENVERSE_LICENSE_NAMES = {"cc0": "CC0 1.0", "pdm": "Public Domain Mark"}
+EUROPEANA_LICENSE_NAMES = {
+    "http://creativecommons.org/publicdomain/zero/1.0/": "CC0 1.0",
+    "http://creativecommons.org/publicdomain/mark/1.0/": "Public Domain Mark",
+}
 UNSPLASH_LICENSE = "Unsplash License"
 UNSPLASH_LICENSE_URL = "https://unsplash.com/license"
 COMMONS_FILE_URL = "https://commons.wikimedia.org/wiki/File:"

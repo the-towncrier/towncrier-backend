@@ -51,6 +51,7 @@ def integration_settings(settings):
     settings.UNSPLASH_ACCESS_KEY = "test-unsplash-key"
     settings.OPENVERSE_CLIENT_ID = ""
     settings.OPENVERSE_CLIENT_SECRET = ""
+    settings.EUROPEANA_API_KEY = "test-europeana-key"
     settings.EMAIL_BACKEND = "anymail.backends.test.EmailBackend"
     settings.ANYMAIL = {"BREVO_API_KEY": "test-brevo-key", "WEBHOOK_SECRET": "hook:secret"}
     settings.BREVO_SENDER_NAME = "The Towncrier"

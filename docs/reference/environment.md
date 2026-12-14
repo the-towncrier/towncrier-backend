@@ -20,6 +20,7 @@ Read in `config/settings.py` via django-environ. Locally they come from `.env` (
 | `UNSPLASH_ACCESS_KEY` | for images | empty | Unsplash photo search. Secret. |
 | `OPENVERSE_CLIENT_ID` | no | empty | Openverse image search. Empty means anonymous requests, which work at a lower rate limit. Registering is in `docs/guides/local-development.md`. |
 | `OPENVERSE_CLIENT_SECRET` | with the client id | empty | Openverse client secret. Secret. |
+| `EUROPEANA_API_KEY` | no | empty | Europeana image search (museum and archive photos). Empty means the source is skipped. A personal key is for development; production needs a project key. Sent as the `X-Api-Key` header. Secret. |
 | `BREVO_API_KEY` | for email | empty | Brevo v3 API key (`xkeysib-…`, not an SMTP key). Sending, and fetching inbound attachments. Secret. |
 | `BREVO_SENDER_NAME` | no | `The Towncrier` | Display name when a caller gives none. |
 | `BREVO_SENDER_EMAIL` | no | `info@thetowncrier.fyi` | The one mailbox every email is sent from. Must be a real mailbox on the authenticated domain. |
