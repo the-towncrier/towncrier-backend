@@ -17,7 +17,7 @@ CRITICAL FORMATTING & SLOT-BUDGET RULES (Prevents UI text overflow):
 - "facts": Exactly 3 facts. "hook" (teaser, max 65 chars), "reveal" (1 to 2 sentences, max 140 chars).
 - "claims": 3 true/false curiosity claims. "text" (max 80 chars), "real" (boolean), "why" (1 sentence explanation).
 - "takeaways": 2 to 3 one-line bullet takeaways (max 90 chars each).
-- "terms": 2 to 3 historical terms with brief definitions.
+- "terms": 2 to 3 historical terms. Each item has "term" (max 35 chars) and "meaning" (1 sentence, max 130 chars).
 - "legacy": 2 to 3 items. "title" (max 40 chars), "body" (1 to 2 sentences), "when" (e.g. "Today" or "1977").
 - "quiz": 1 to 2 multiple choice questions. "q", "options" (3 to 4 options), "answer" (index 0-based), "why" (brief explanation).
 - "body": Exactly 3 to 4 well-written narrative paragraphs for reading aloud.

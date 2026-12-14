@@ -60,8 +60,7 @@ Removed instead of ported, because nothing called them: `deleteStoryRequestFromD
 
 | Old function | Endpoint |
 |---|---|
-| `api/gemini.js` (`validate` / `synthesize`) | `POST /api/stories/topic-analysis/`, `POST /api/stories/synthesis/` |
-| `api/unsplash.js` | `GET /api/stories/images/` |
+| `api/gemini.js` (`validate` / `synthesize`), `api/unsplash.js` | `POST /api/stories/generations/` (the whole story is now written on the server, see Phase 4) |
 | `api/resend.js` | `POST /api/emails/` (now sent through Brevo) |
 | `api/inbound.js` | `POST /anymail/brevo/inbound/` (Brevo replaced Resend) |
 | `api/paystack-refund.js` | `POST /api/payments/billing-actions/` |
@@ -136,6 +135,14 @@ See section 5 of `../towncrier-frontend/docs/audit-2026-11.md`.
 - A refused Paystack refund is a 502 and changes nothing (H13); a full refund marks the `Payment` refunded.
 - Monthly donations are real Paystack subscriptions (H16): any amount, one plan per amount made on first use (`DonationPlan`), webhook events move a `DonationSubscription` through legal states only, a failed charge starts a 4-day grace period ended by a Cloud Task (`POST /api/tasks/expire-subscription-grace/`, Google-signed token), and donors cancel with the signed link in their email (`POST /api/donations/subscriptions/cancel/`). Admin cancel works from a payment or renewal reference.
 - Every fixed value on a model is a `TextChoices` with a database check constraint.
+
+## Fixed in Phase 4, AI Studio (2026-12-10)
+
+- A story is one server job (`StoryGeneration`): `POST /api/stories/generations/` takes the token at once and answers 202; `GET /api/stories/generations/` and `GET /api/stories/generations/<id>/` show its status and step (1 checking topic, 2 researching, 3 writing, 4 finding photos, 5 laying out). One job at a time per reader (409 `story_generation_in_progress`, enforced by the database). A rejected topic or a failed job gives the token back and emails the reader why, with suggestions for a rejected topic. Editorial jobs (admin regenerate, draft from a request) are admin-only and send no email.
+- Cloud Tasks runs each job (`POST /api/tasks/run-story-generation/`); without it, `manage.py run_story_generations` runs queued jobs. Both end jobs stuck for 10 minutes and refund them.
+- Research comes from Wikipedia; photos are real and credited only: Wikimedia Commons, Openverse (commercial licences), Wikipedia lead images that are Commons files, and Unsplash for a "today" photo. Nothing is drawn or made up; a section without real material is left out. Each photo keeps its creator, licence and source.
+- The server saves the section order (`templatePlan.sequence`); the browser picks each section's look.
+- Gemini gets 45 s per model and 120 s in all, with 8192 output tokens (M11, M12); an answer cut off at the limit counts as a failure. The old `topic-analysis`, `synthesis` and `images` endpoints are gone.
 
 ## Known bugs ported as-is
 

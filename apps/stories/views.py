@@ -8,22 +8,23 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.accounts import selectors as accounts_selectors
+from apps.core.authentication import CloudTasksAuthentication
+from apps.core.permissions import IsCloudTask
 from apps.stories import selectors, services
 from apps.stories.serializers import (
     SocialPreviewInputSerializer,
-    StoryImageSearchInputSerializer,
-    StoryImageSearchOutputSerializer,
-    StorySynthesisInputSerializer,
-    StorySynthesisOutputSerializer,
+    StoryGenerationInputSerializer,
+    StoryGenerationOutputSerializer,
+    StoryGenerationTaskInputSerializer,
     StoryUnlockListOutputSerializer,
     StoryUnlockOutputSerializer,
-    TopicAnalysisInputSerializer,
-    TopicAnalysisOutputSerializer,
     UserStoryInputSerializer,
     UserStoryListInputSerializer,
     UserStoryOutputSerializer,
     UserStoryStatusInputSerializer,
 )
+
+RECENT_STORY_GENERATIONS = 5
 
 
 class UserStoryListView(APIView):
@@ -85,45 +86,50 @@ def _viewer(request) -> dict:
     return {"viewer_id": user.id if user else None, "is_admin": accounts_selectors.is_admin(user=user)}
 
 
-class TopicAnalysisView(APIView):
+class StoryGenerationListView(APIView):
     permission_classes = (IsAuthenticated,)
     throttle_classes = (ScopedRateThrottle,)
-    throttle_scope = "topic_analysis"
+    throttle_scope = "story_generation"
 
-    @extend_schema(request=TopicAnalysisInputSerializer, responses=TopicAnalysisOutputSerializer)
-    def post(self, request):
-        serializer = TopicAnalysisInputSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        analysis = services.analyze_topic(**serializer.validated_data)
-        return Response(TopicAnalysisOutputSerializer({"success": True, "analysis": analysis}).data)
+    def get_throttles(self):
+        return super().get_throttles() if self.request.method == "POST" else []
 
-
-class StorySynthesisView(APIView):
-    permission_classes = (IsAuthenticated,)
-    throttle_classes = (ScopedRateThrottle,)
-    throttle_scope = "story_synthesis"
-
-    @extend_schema(request=StorySynthesisInputSerializer, responses=StorySynthesisOutputSerializer)
-    def post(self, request):
-        serializer = StorySynthesisInputSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        story, token_balance = services.synthesize_story_for_reader(user=request.user, **serializer.validated_data)
-        return Response(
-            StorySynthesisOutputSerializer({"success": True, "story": story, "token_balance": token_balance}).data
-        )
-
-
-class StoryImageSearchView(APIView):
-    permission_classes = (IsAuthenticated,)
-    throttle_classes = (ScopedRateThrottle,)
-    throttle_scope = "image_search"
-
-    @extend_schema(parameters=[StoryImageSearchInputSerializer], responses=StoryImageSearchOutputSerializer)
+    @extend_schema(responses=StoryGenerationOutputSerializer(many=True))
     def get(self, request):
-        serializer = StoryImageSearchInputSerializer(data=request.query_params)
+        generations = selectors.list_story_generations(author_id=request.user.id, limit=RECENT_STORY_GENERATIONS)
+        return Response(StoryGenerationOutputSerializer(generations, many=True).data)
+
+    @extend_schema(request=StoryGenerationInputSerializer, responses={202: StoryGenerationOutputSerializer})
+    def post(self, request):
+        serializer = StoryGenerationInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        results = services.search_story_images(**serializer.validated_data)
-        return Response(StoryImageSearchOutputSerializer({"results": results}).data)
+        generation = services.start_story_generation(user=request.user, **serializer.validated_data)
+        return Response(StoryGenerationOutputSerializer(generation).data, status=status.HTTP_202_ACCEPTED)
+
+
+class StoryGenerationDetailView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    @extend_schema(responses=StoryGenerationOutputSerializer)
+    def get(self, request, generation_id):
+        generation = selectors.get_story_generation(
+            generation_id=generation_id,
+            viewer_id=request.user.id,
+            is_admin=accounts_selectors.is_admin(user=request.user),
+        )
+        return Response(StoryGenerationOutputSerializer(generation).data)
+
+
+class RunStoryGenerationTaskView(APIView):
+    authentication_classes = (CloudTasksAuthentication,)
+    permission_classes = (IsCloudTask,)
+
+    @extend_schema(exclude=True)
+    def post(self, request):
+        serializer = StoryGenerationTaskInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        services.run_story_generation(**serializer.validated_data)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class SocialPreviewView(View):

@@ -110,3 +110,65 @@ SITEMAP_DEFAULT_STORY_SLUGS = [
     "kano-groundnut-pyramids",
     "nigeria-switched-right-1972",
 ]
+
+STORY_ARCHETYPES = (
+    "geography_nature",
+    "biography_pioneer",
+    "movement_revolution",
+    "cultural_renaissance",
+    "ancient_empire",
+    "civic_epoch",
+    "sports_epic",
+    "bizarre_spectacle",
+)
+DEFAULT_ARCHETYPE = "biography_pioneer"
+
+ARCHETYPE_ACCENTS = {
+    "geography_nature": "sun",
+    "cultural_renaissance": "sun",
+    "movement_revolution": "tomato",
+    "sports_epic": "volt",
+    "bizarre_spectacle": "lilac",
+}
+DEFAULT_ACCENT = "crier"
+
+ARCHETYPE_SOUNDSCAPES = {
+    "geography_nature": "river-bend",
+    "cultural_renaissance": "festival",
+    "ancient_empire": "ancient-temple",
+    "movement_revolution": "epic-march",
+    "sports_epic": "drum-circle",
+    "bizarre_spectacle": "projector",
+    "civic_epoch": "library-archive",
+    "biography_pioneer": "acoustic-echo",
+}
+SOLEMN_SOUNDSCAPE = "solemn"
+
+ARCHETYPE_CATEGORIES = {
+    "cultural_renaissance": ["Culture", "Events", "History"],
+    "bizarre_spectacle": ["Weird", "History"],
+}
+DEFAULT_CATEGORIES = ["History", "People", "Events"]
+
+STORY_THEME = {
+    "bg": "#0a0d16",
+    "fg": "#f1f2f4",
+    "accent": "#9db4f0",
+    "muted": "#737c90",
+    "surface": "#141a2a",
+    "onAccent": "#0a0d16",
+}
+
+# Only a literal multi-stop trek gets a route map.
+EXPEDITION_PATTERN = (
+    r"expedition|pilgrimage|migration|caravan|trek|route from|journey to|traveled from|travelled from"
+    r"|across the sahara|voyage"
+)
+
+PHOTO_MIME_TYPES = ("image/jpeg", "image/png", "image/webp")
+PHOTO_FILE_TYPES = ("jpg", "jpeg", "png", "webp")
+OPENVERSE_LICENSE_NAMES = {"cc0": "CC0 1.0", "pdm": "Public Domain Mark"}
+UNSPLASH_LICENSE = "Unsplash License"
+UNSPLASH_LICENSE_URL = "https://unsplash.com/license"
+COMMONS_FILE_URL = "https://commons.wikimedia.org/wiki/File:"
+WIKIMEDIA_COMMONS_PATH = "/wikipedia/commons/"

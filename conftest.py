@@ -49,6 +49,8 @@ def integration_settings(settings):
     settings.GEMINI_API_KEY = "test-gemini-key"
     settings.GROQ_API_KEY = "test-groq-key"
     settings.UNSPLASH_ACCESS_KEY = "test-unsplash-key"
+    settings.OPENVERSE_CLIENT_ID = ""
+    settings.OPENVERSE_CLIENT_SECRET = ""
     settings.EMAIL_BACKEND = "anymail.backends.test.EmailBackend"
     settings.ANYMAIL = {"BREVO_API_KEY": "test-brevo-key", "WEBHOOK_SECRET": "hook:secret"}
     settings.BREVO_SENDER_NAME = "The Towncrier"

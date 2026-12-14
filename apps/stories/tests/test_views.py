@@ -1,134 +1,19 @@
-import json
 import uuid
 
 import pytest
 
 from apps.accounts.models import UserProfile
 from apps.messaging.models import OutboxEmail
-from apps.stories.models import UserStory
+from apps.payments.models import StoryRequest
+from apps.stories import services
+from apps.stories.models import StoryGeneration, UserStory
 from apps.subscribers.models import NewsletterSubscriber
 from conftest import ADMIN_ID, READER_ID
-from integrations import gemini, groq, unsplash
-from integrations.exceptions import IntegrationError
-
-
-@pytest.fixture
-def gemini_returns(monkeypatch):
-    def install(text):
-        monkeypatch.setattr(gemini, "generate_text", lambda **kwargs: text)
-
-    return install
-
-
-@pytest.fixture
-def every_model_fails(monkeypatch):
-    def fail(**kwargs):
-        raise IntegrationError(upstream_status=400)
-
-    monkeypatch.setattr(gemini, "generate_text", fail)
-    monkeypatch.setattr(groq, "chat_completion_text", fail)
-
-
-def test_topic_analysis_returns_the_analysis(authenticated_client, gemini_returns):
-    gemini_returns('{"isValid": true, "canonicalTitle": "Festac 77"}')
-
-    response = authenticated_client.post("/api/stories/topic-analysis/", {"topic": "Festac"}, format="json")
-
-    assert response.status_code == 200
-    assert response.json() == {"success": True, "analysis": {"isValid": True, "canonicalTitle": "Festac 77"}}
-
-
-def test_topic_analysis_requires_a_topic(authenticated_client):
-    response = authenticated_client.post("/api/stories/topic-analysis/", {}, format="json")
-
-    assert response.status_code == 400
-    assert response.json()["error"]["details"] == {"topic": ["This field is required."]}
 
 
 @pytest.fixture
 def reader(db):
     return UserProfile.objects.create(id=READER_ID, email="reader@example.com", token_balance=4)
-
-
-@pytest.mark.usefixtures("reader")
-def test_story_synthesis_returns_the_story_and_charges_one_token(authenticated_client, gemini_returns):
-    story = {"title": "Festac", "chapters": [{"title": "One", "body": "Text"}]}
-    gemini_returns(json.dumps(story))
-
-    response = authenticated_client.post(
-        "/api/stories/synthesis/", {"topic": "Festac", "context_extract": "Notes"}, format="json"
-    )
-
-    assert response.status_code == 200
-    assert response.json() == {"success": True, "story": story, "token_balance": 3}
-    assert UserProfile.objects.get().token_balance == 3
-
-
-@pytest.mark.usefixtures("every_model_fails", "reader")
-def test_story_synthesis_failure_is_a_502_and_is_not_charged(authenticated_client, monkeypatch):
-    monkeypatch.setattr("apps.stories.services.time.sleep", lambda _seconds: None)
-
-    response = authenticated_client.post("/api/stories/synthesis/", {"topic": "Festac"}, format="json")
-
-    assert response.status_code == 502
-    assert response.json()["error"]["code"] == "story_generation_failed"
-    assert UserProfile.objects.get().token_balance == 4
-
-
-def test_story_synthesis_without_tokens_is_refused_before_the_model_is_called(authenticated_client, monkeypatch):
-    UserProfile.objects.create(id=READER_ID, email="reader@example.com", token_balance=0)
-    monkeypatch.setattr(gemini, "generate_text", lambda **kwargs: pytest.fail("the model was called"))
-
-    response = authenticated_client.post("/api/stories/synthesis/", {"topic": "Festac"}, format="json")
-
-    assert response.status_code == 402
-    assert response.json()["error"]["code"] == "insufficient_tokens"
-
-
-def test_story_synthesis_is_free_for_admins(admin_client, gemini_returns):
-    gemini_returns(json.dumps({"title": "T", "chapters": [{"title": "One", "body": "Text"}]}))
-
-    response = admin_client.post("/api/stories/synthesis/", {"topic": "T"}, format="json")
-
-    assert response.status_code == 200
-    assert response.json()["token_balance"] is None
-
-
-def test_image_search_returns_results(authenticated_client, monkeypatch):
-    calls = []
-    monkeypatch.setattr(unsplash, "search_photos", lambda **kwargs: calls.append(kwargs) or [{"id": "a"}])
-
-    response = authenticated_client.get("/api/stories/images/", {"query": "lagos", "max_results": 2})
-
-    assert response.status_code == 200
-    assert response.json() == {"results": [{"id": "a"}]}
-    assert calls == [{"query": "lagos", "per_page": 2}]
-
-
-def test_image_search_defaults_to_four_results(authenticated_client, monkeypatch):
-    calls = []
-    monkeypatch.setattr(unsplash, "search_photos", lambda **kwargs: calls.append(kwargs) or [])
-
-    authenticated_client.get("/api/stories/images/", {"query": "lagos"})
-
-    assert calls[0]["per_page"] == 4
-
-
-def test_image_search_requires_a_query(authenticated_client):
-    response = authenticated_client.get("/api/stories/images/")
-
-    assert response.status_code == 400
-
-
-def test_image_search_upstream_failure_is_a_502(authenticated_client, monkeypatch):
-    def fail(**kwargs):
-        raise IntegrationError(upstream_status=403)
-
-    monkeypatch.setattr(unsplash, "search_photos", fail)
-
-    response = authenticated_client.get("/api/stories/images/", {"query": "lagos"})
-
-    assert response.status_code == 502
 
 
 @pytest.mark.django_db
@@ -160,35 +45,6 @@ def test_social_preview_never_shows_an_unpublished_story(client):
     html = client.get("/api/stories/social-preview/", {"slug": "draft"}).content.decode()
 
     assert "Secret draft" not in html
-
-
-@pytest.mark.parametrize(
-    ("method", "path"),
-    [("post", "/api/stories/topic-analysis/"), ("post", "/api/stories/synthesis/"), ("get", "/api/stories/images/")],
-)
-def test_ai_and_image_endpoints_need_sign_in(api_client, method, path):
-    assert getattr(api_client, method)(path, {}).status_code == 401
-
-
-def test_story_synthesis_is_limited_to_ten_an_hour(authenticated_client, gemini_returns):
-    UserProfile.objects.create(id=READER_ID, email="reader@example.com", token_balance=20)
-    gemini_returns(json.dumps({"title": "T", "chapters": [{"title": "One", "body": "Text"}]}))
-
-    statuses = [
-        authenticated_client.post("/api/stories/synthesis/", {"topic": "T"}, format="json").status_code
-        for _ in range(11)
-    ]
-
-    assert statuses == [200] * 10 + [429]
-
-
-def test_topic_analysis_is_limited_per_user(authenticated_client, admin_client, gemini_returns):
-    gemini_returns('{"isValid": true}')
-    for _ in range(30):
-        authenticated_client.post("/api/stories/topic-analysis/", {"topic": "T"}, format="json")
-
-    assert authenticated_client.post("/api/stories/topic-analysis/", {"topic": "T"}, format="json").status_code == 429
-    assert admin_client.post("/api/stories/topic-analysis/", {"topic": "T"}, format="json").status_code == 200
 
 
 @pytest.mark.django_db
@@ -476,3 +332,131 @@ def test_a_story_that_is_not_published_cannot_be_unlocked(authenticated_client):
 def test_unlocking_needs_sign_in(api_client):
     assert api_client.post(UNLOCK_URL).status_code == 401
     assert api_client.get("/api/stories/unlocks/").status_code == 401
+
+
+GENERATIONS_URL = "/api/stories/generations/"
+RUN_TASK_URL = "/api/tasks/run-story-generation/"
+
+
+def generation_for(author_id, **fields):
+    return StoryGeneration.objects.create(author_id=author_id, author_email="a@b.co", topic="Festac", **fields)
+
+
+@pytest.mark.usefixtures("reader")
+def test_starting_a_story_takes_a_token_and_answers_at_once(authenticated_client):
+    response = authenticated_client.post(
+        GENERATIONS_URL, {"topic": "Festac", "era": "1970s", "tone": "solemn", "region": "Global"}, format="json"
+    )
+
+    assert response.status_code == 202
+    body = response.json()
+    assert body["status"] == "queued"
+    assert body["topic"] == "Festac"
+    assert body["story_slug"] is None
+    assert UserProfile.objects.get(id=READER_ID).token_balance == 3
+
+
+def test_starting_a_story_without_tokens_is_refused(authenticated_client):
+    UserProfile.objects.create(id=READER_ID, email="reader@example.com", token_balance=0)
+
+    response = authenticated_client.post(GENERATIONS_URL, {"topic": "Festac"}, format="json")
+
+    assert response.status_code == 402
+    assert not StoryGeneration.objects.exists()
+
+
+@pytest.mark.usefixtures("reader")
+def test_one_story_at_a_time(authenticated_client):
+    authenticated_client.post(GENERATIONS_URL, {"topic": "Festac"}, format="json")
+
+    response = authenticated_client.post(GENERATIONS_URL, {"topic": "Zuma Rock"}, format="json")
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "story_generation_in_progress"
+
+
+@pytest.mark.usefixtures("reader")
+@pytest.mark.parametrize("payload", [{"topic": ""}, {"topic": "Festac", "tone": "silly"}, {"topic": "x" * 201}])
+def test_bad_story_requests_are_refused(authenticated_client, payload):
+    assert authenticated_client.post(GENERATIONS_URL, payload, format="json").status_code == 400
+
+
+@pytest.mark.usefixtures("reader")
+def test_readers_cannot_start_editorial_stories(authenticated_client):
+    response = authenticated_client.post(GENERATIONS_URL, {"topic": "Festac", "editorial": True}, format="json")
+
+    assert response.status_code == 403
+
+
+def test_admins_draft_a_story_for_a_request(admin_client):
+    request = StoryRequest.objects.create(topic="Festac", email="asker@example.com")
+
+    response = admin_client.post(
+        GENERATIONS_URL, {"topic": "Festac", "story_request_id": str(request.id)}, format="json"
+    )
+
+    assert response.status_code == 202
+    assert StoryGeneration.objects.get().story_request == request
+
+
+def test_a_reader_sees_only_their_own_story_jobs(authenticated_client):
+    mine = generation_for(READER_ID, status=StoryGeneration.Status.FAILED, failure_reason="Nope.")
+    generation_for(ADMIN_ID)
+
+    response = authenticated_client.get(GENERATIONS_URL)
+
+    assert [job["id"] for job in response.json()] == [str(mine.id)]
+    assert response.json()[0]["failure_reason"] == "Nope."
+
+
+def test_a_finished_story_job_points_at_its_story(authenticated_client):
+    story = UserStory.objects.create(author_id=READER_ID, title="Festac", prompt="Festac", slug="festac-77-ab12cd")
+    generation = generation_for(READER_ID, status=StoryGeneration.Status.SUCCEEDED, story=story, step=5)
+
+    body = authenticated_client.get(f"{GENERATIONS_URL}{generation.id}/").json()
+
+    assert body["story_slug"] == "festac-77-ab12cd"
+    assert body["step"] == 5
+
+
+def test_someone_elses_story_job_is_hidden(authenticated_client, admin_client):
+    generation = generation_for(ADMIN_ID)
+
+    assert authenticated_client.get(f"{GENERATIONS_URL}{generation.id}/").status_code == 404
+
+
+def test_admins_can_look_at_any_story_job(admin_client):
+    generation = generation_for(READER_ID)
+
+    assert admin_client.get(f"{GENERATIONS_URL}{generation.id}/").status_code == 200
+
+
+@pytest.mark.parametrize(("method", "path"), [("get", GENERATIONS_URL), ("post", GENERATIONS_URL)])
+def test_story_jobs_need_sign_in(api_client, method, path):
+    assert getattr(api_client, method)(path, {}).status_code == 401
+
+
+@pytest.mark.usefixtures("reader")
+def test_starting_stories_is_limited_to_ten_an_hour(authenticated_client):
+    statuses = [
+        authenticated_client.post(GENERATIONS_URL, {"topic": "Festac"}, format="json").status_code for _ in range(11)
+    ]
+
+    assert statuses[-1] == 429
+
+
+def test_cloud_tasks_runs_a_story_job(task_client, monkeypatch):
+    runs = []
+    monkeypatch.setattr(services, "run_story_generation", lambda **kwargs: runs.append(kwargs))
+    generation_id = uuid.uuid4()
+
+    response = task_client.post(RUN_TASK_URL, {"generation_id": str(generation_id)}, format="json")
+
+    assert response.status_code == 204
+    assert runs == [{"generation_id": generation_id}]
+
+
+def test_only_cloud_tasks_can_run_a_story_job(authenticated_client, cloud_tasks):
+    response = authenticated_client.post(RUN_TASK_URL, {"generation_id": str(uuid.uuid4())}, format="json")
+
+    assert response.status_code in (401, 403)
