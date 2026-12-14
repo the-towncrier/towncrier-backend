@@ -562,6 +562,28 @@ def send_story_ready_email(
     )
 
 
+def send_story_failed_email(
+    *, email: str, name: str | None, story_prompt: str, reason: str, suggestions: list[str], refunded: bool
+) -> OutboxEmail:
+    return _send_template_email(
+        to=email,
+        subject="We couldn't finish your story",
+        template="story_failed",
+        template_id="ai-studio-story-failed",
+        template_name="AI Studio: Story Failed",
+        category="studio",
+        admin_name="Automated · Story Failed",
+        context={
+            "recipient_name": _first_name(name, email),
+            "story_prompt": story_prompt,
+            "reason": reason,
+            "suggestions": suggestions,
+            "refunded": refunded,
+            "studio_url": f"{settings.SITE_URL}/studio",
+        },
+    )
+
+
 def _send_template_email(
     *,
     to: str,

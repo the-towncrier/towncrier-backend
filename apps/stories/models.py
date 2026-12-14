@@ -53,3 +53,73 @@ class StoryUnlock(BaseModel):
 
     def __str__(self):
         return f"{self.user_id} unlocked {self.story_id}"
+
+
+class StoryGeneration(BaseModel):
+    """One AI Studio job: a reader's topic, turned into a draft story on the server."""
+
+    class Status(models.TextChoices):
+        QUEUED = "queued"
+        RUNNING = "running"
+        SUCCEEDED = "succeeded"
+        FAILED = "failed"
+        REJECTED = "rejected"
+
+    class Tone(models.TextChoices):
+        DRAMATIC = "dramatic"
+        CHEEKY = "cheeky"
+        SOLEMN = "solemn"
+        INVESTIGATIVE = "investigative"
+
+    class Region(models.TextChoices):
+        NIGERIA = "Nigeria"
+        GLOBAL = "Global"
+
+    ACTIVE_STATUSES = (Status.QUEUED, Status.RUNNING)
+
+    author_id = models.UUIDField()
+    author_email = models.EmailField()
+    author_name = models.TextField(blank=True, default="")
+    author_avatar = models.TextField(blank=True, default="")
+    topic = models.TextField()
+    era = models.TextField(blank=True, default="")
+    tone = models.TextField(choices=Tone.choices, default=Tone.DRAMATIC)
+    region = models.TextField(choices=Region.choices, default=Region.NIGERIA)
+    editorial = models.BooleanField(default=False)
+    target_slug = models.TextField(blank=True, default="")
+    story_request = models.ForeignKey(
+        "payments.StoryRequest", null=True, blank=True, on_delete=models.SET_NULL, related_name="story_generations"
+    )
+    status = models.TextField(choices=Status.choices, default=Status.QUEUED)
+    step = models.PositiveSmallIntegerField(default=0)
+    failure_reason = models.TextField(blank=True, default="")
+    suggestions = models.JSONField(default=list, blank=True)
+    story = models.ForeignKey(UserStory, null=True, blank=True, on_delete=models.SET_NULL, related_name="generations")
+    charged = models.BooleanField(default=False)
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "story_generations"
+        indexes = [models.Index(fields=["status", "created_at"], name="story_gen_status_created_idx")]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(status__in=["queued", "running", "succeeded", "failed", "rejected"]),
+                name="story_generations_status_check",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(tone__in=["dramatic", "cheeky", "solemn", "investigative"]),
+                name="story_generations_tone_check",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(region__in=["Nigeria", "Global"]), name="story_generations_region_check"
+            ),
+            models.UniqueConstraint(
+                fields=["author_id"],
+                condition=models.Q(status__in=["queued", "running"]),
+                name="story_generations_one_active_per_author",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.topic} ({self.status})"

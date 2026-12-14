@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>We couldn't finish your story</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter+Tight:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+</head>
+<body style="margin: 0; padding: 0; background-color: #e2e8f0; font-family: 'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; -webkit-font-smoothing: antialiased;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #e2e8f0; padding: 24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width: 580px; background-color: #ffffff; border-radius: 20px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,0.06);">
+          <tr>
+            <td style="padding: 0 0 32px 0;">
+              <div style="background-color: #2563eb; padding: 32px 32px 40px 32px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom: 24px;">
+                  <tr>
+                    <td style="font-size: 20px; font-weight: 800; color: #ffffff;">towncrier</td>
+                    <td align="right" style="font-family: 'JetBrains Mono', Menlo, Consolas, monospace; font-size: 11px; font-weight: 700; color: #bfdbfe; letter-spacing: 0.08em; text-transform: uppercase;">AI STUDIO</td>
+                  </tr>
+                </table>
+                <h1 style="margin: 0; font-size: 40px; font-weight: 900; line-height: 1.05; letter-spacing: -0.04em; color: #ffffff;">
+                  We couldn't finish<br>your story.
+                </h1>
+              </div>
+
+              <div style="padding: 28px 32px 0 32px; font-size: 15px; line-height: 1.6; color: #334155;">
+                <p style="margin: 0 0 16px 0;">Hi {{ recipient_name }},</p>
+                <p style="margin: 0 0 16px 0;">You asked for a story about <strong>“{{ story_prompt }}”</strong>. {{ reason }}</p>
+                {% if refunded %}
+                <p style="margin: 0 0 16px 0;"><span style="color: #10b981; font-weight: 700;">&#10003; Your token is back.</span> You weren't charged for this one.</p>
+                {% endif %}
+                {% if suggestions %}
+                <p style="margin: 0 0 8px 0;">Some topics Gangan can tell you about:</p>
+                <ul style="margin: 0 0 16px 0; padding-left: 20px;">{% for suggestion in suggestions %}
+                  <li style="margin-bottom: 6px;">{{ suggestion }}</li>{% endfor %}
+                </ul>
+                {% endif %}
+                <div style="text-align: center; margin-top: 24px;">
+                  <a href="{{ studio_url }}" style="display: block; background-color: #2563eb; color: #ffffff; font-size: 14.5px; font-weight: 700; text-decoration: none; padding: 14px 24px; border-radius: 9999px;">
+                    Try again in AI Studio &rarr;
+                  </a>
+                </div>
+
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top: 36px; padding-top: 24px; border-top: 1px solid #e2e8f0;">
+                  <tr>
+                    <td style="font-size: 11px; line-height: 1.5; color: #64748b;">
+                      You're getting this because you asked for a story in AI Studio. <a href="{{ site_url }}" style="color: inherit; text-decoration: underline;">Visit website</a> · <a href="{{ unsubscribe_url }}" style="color: inherit; text-decoration: underline;">Unsubscribe</a>
+                    </td>
+                  </tr>
+                </table>
+              </div>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

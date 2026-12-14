@@ -49,6 +49,18 @@ def test_missing_text_raises(mock_http):
         generate()
 
 
+def test_an_answer_cut_off_at_the_token_limit_raises(mock_http):
+    mock_http(
+        lambda request: httpx.Response(
+            200,
+            json={"candidates": [{"finishReason": "MAX_TOKENS", "content": {"parts": [{"text": '{"title": "Fes'}]}}]},
+        )
+    )
+
+    with pytest.raises(IntegrationError, match="cut off"):
+        generate()
+
+
 def test_missing_key_raises_not_configured(settings):
     settings.GEMINI_API_KEY = ""
 

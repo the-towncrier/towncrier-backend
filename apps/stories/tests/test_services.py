@@ -1,14 +1,22 @@
 import json
 import uuid
+from datetime import timedelta
 
 import pytest
+from django.utils import timezone
 
+from apps.accounts.exceptions import InsufficientTokensError
+from apps.accounts.models import Admin, UserProfile
+from apps.core.authentication import NeonUser
+from apps.payments.models import StoryRequest
 from apps.stories import services
-from apps.stories.exceptions import StoryGenerationFailedError
-from apps.stories.models import UserStory
+from apps.stories.exceptions import StoryForbiddenError, StoryGenerationFailedError, StoryGenerationInProgressError
+from apps.stories.models import StoryGeneration, UserStory
+from conftest import ADMIN_EMAIL, ADMIN_ID, READER_ID
 from integrations.exceptions import IntegrationError, IntegrationNotConfiguredError
 
-VALID_STORY = '{"title": "Festac", "chapters": [{"title": "One", "body": "Text"}]}'
+STORY_BASICS = {"hook": "A festival.", "summary": "A festival of Black art.", "body": ["One.", "Two."]}
+VALID_STORY = json.dumps({"title": "Festac", "chapters": [{"title": "One", "body": "Text"}], **STORY_BASICS})
 
 
 @pytest.fixture(autouse=True)
@@ -75,7 +83,7 @@ def test_failed_model_moves_on_to_the_next(gemini_calls):
 
 def test_synthesis_skips_stories_without_title_or_chapters(gemini_calls):
     queue, calls = gemini_calls
-    queue.extend(['{"title": "Festac", "chapters": []}', VALID_STORY])
+    queue.extend([json.dumps({"title": "Festac", "chapters": [], **STORY_BASICS}), VALID_STORY])
 
     story = services.synthesize_story(topic="Festac", context_extract="Notes")
 
@@ -130,14 +138,6 @@ def test_missing_gemini_key_is_not_swallowed(settings):
 
     with pytest.raises(IntegrationNotConfiguredError):
         services.analyze_topic(topic="Festac")
-
-
-def test_search_story_images_cleans_the_query(monkeypatch):
-    calls = []
-    monkeypatch.setattr(services.unsplash, "search_photos", lambda **kwargs: calls.append(kwargs) or [{"id": "a"}])
-
-    assert services.search_story_images(query="Fela's (Shrine)!", max_results=3) == [{"id": "a"}]
-    assert calls == [{"query": "Fela s  Shrine", "per_page": 3}]
 
 
 def test_social_preview_for_a_static_story():
@@ -208,6 +208,9 @@ def test_sitemap_lists_static_routes_default_stories_and_published_user_stories(
         {"title": "Festac", "chapters": [{"title": "One"}]},
         {"title": "Festac", "chapters": ["One"]},
         {"title": "Festac", "chapters": [{"title": "One", "body": "Text"}], "stats": [{"value": "1977"}]},
+        {"title": "Festac", "chapters": [{"title": "One", "body": "Text"}], "body": ["Only one."]},
+        {"title": "Festac", "chapters": [{"title": "One", "body": "Text"}], "hook": ""},
+        {"title": "Festac", "chapters": [{"title": "One", "body": "Text"}], "terms": [{"term": "Durbar"}]},
         {
             "title": "Festac",
             "chapters": [{"title": "One", "body": "Text"}],
@@ -223,13 +226,16 @@ def test_sitemap_lists_static_routes_default_stories_and_published_user_stories(
         "chapter-without-body",
         "chapter-not-an-object",
         "stat-without-label",
+        "one-paragraph-body",
+        "empty-hook",
+        "term-without-meaning",
         "quiz-answer-out-of-range",
         "claim-not-boolean",
     ],
 )
 def test_synthesis_rejects_stories_with_broken_shapes(gemini_calls, story):
     queue, calls = gemini_calls
-    queue.extend([json.dumps(story), VALID_STORY])
+    queue.extend([json.dumps({**STORY_BASICS, **story}), VALID_STORY])
 
     assert services.synthesize_story(topic="Festac")["title"] == "Festac"
     assert len(calls) == 2
@@ -243,6 +249,7 @@ def test_synthesis_accepts_a_complete_story(gemini_calls):
         "kicker": "Culture - Lagos",
         "hook": "A festival.",
         "summary": "A festival of Black art.",
+        "body": ["One.", "Two."],
         "year": 1977,
         "period": "1970s",
         "place": "Lagos, Nigeria",
@@ -254,6 +261,9 @@ def test_synthesis_accepts_a_complete_story(gemini_calls):
         "facts": [{"hook": "H", "reveal": "R"}],
         "claims": [{"text": "T", "real": True, "why": "W"}],
         "takeaways": ["One"],
+        "terms": [{"term": "Durbar", "meaning": "A royal parade."}],
+        "legacy": [{"title": "Still held", "body": "It still runs.", "when": "Today"}],
+        "mediaTranscript": ["One.", "Two."],
         "quiz": [{"q": "Q", "options": ["a", "b", "c"], "answer": 1, "why": "W"}],
         "imageSearchKeywords": ["Festac 77"],
         "hasJourney": False,
@@ -279,6 +289,431 @@ def test_groq_output_is_checked_too(gemini_calls, groq_calls):
     gemini_queue, _ = gemini_calls
     gemini_queue.extend([IntegrationError(upstream_status=400)] * len(services.GEMINI_MODELS))
     groq_queue, _ = groq_calls
-    groq_queue.extend(['{"title": "Festac", "chapters": []}', VALID_STORY])
+    groq_queue.extend([json.dumps({"title": "Festac", "chapters": [], **STORY_BASICS}), VALID_STORY])
 
     assert services.synthesize_story(topic="Festac")["title"] == "Festac"
+
+
+READER = NeonUser(id=READER_ID, email="reader@example.com", name="Ada", claims={"emailVerified": True})
+EDITOR = NeonUser(id=ADMIN_ID, email=ADMIN_EMAIL, name="Editor", claims={"emailVerified": True})
+
+ANALYSIS = {
+    "isValid": True,
+    "canonicalTitle": "FESTAC 77",
+    "archetype": "cultural_renaissance",
+    "subjectContext": "A festival of Black art in Lagos.",
+    "imageSearchKeywords": ["National Theatre Lagos"],
+}
+WRITTEN = {
+    "title": "FESTAC 77",
+    "short": "Festac",
+    "kicker": "Culture · 1977",
+    "hook": "Lagos threw a party for the Black world.",
+    "summary": "In 1977 Lagos hosted the Second World Black and African Festival of Arts and Culture.",
+    "year": "1977",
+    "period": "1970s",
+    "place": "Lagos, Nigeria",
+    "body": ["Lagos opened its doors.", "Artists came from 56 countries.", "The festival still echoes."],
+    "chapters": [
+        {"title": "The Call", "body": "Invitations went out."},
+        {"title": "The Stage", "body": "The National Theatre opened."},
+        {"title": "The Echo", "body": "It is still remembered."},
+    ],
+    "timeline": [
+        {"year": "1966", "title": "Dakar", "body": "The first festival."},
+        {"year": "1977", "title": "Lagos", "body": "The second festival."},
+        {"year": "Today", "title": "Memory", "body": "Still studied."},
+    ],
+    "terms": [{"term": "Durbar", "meaning": "A royal parade."}, {"term": "FESTAC", "meaning": "The festival."}],
+    "people": [{"name": "Olusegun Obasanjo", "role": "Head of state", "line": "He opened the festival."}],
+    "imageSearchKeywords": ["FESTAC 1977"],
+    "hasJourney": False,
+    "hasContrast": False,
+}
+
+
+def commons_file(name: str, *, width: int = 2000, mime: str = "image/jpeg", license_name: str = "CC BY-SA 4.0"):
+    meta = {"Artist": {"value": "<a href='//x'>Ola</a>"}, "ImageDescription": {"value": f"<p>{name}</p>"}}
+    if license_name:
+        meta["LicenseShortName"] = {"value": license_name}
+    return {
+        "title": f"File:{name}.jpg",
+        "imageinfo": [
+            {
+                "url": f"https://upload.wikimedia.org/wikipedia/commons/a/ab/{name}.jpg",
+                "thumburl": f"https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/{name}.jpg/1600px-{name}.jpg",
+                "descriptionurl": f"https://commons.wikimedia.org/wiki/File:{name}.jpg",
+                "width": width,
+                "mime": mime,
+                "extmetadata": meta,
+            }
+        ],
+    }
+
+
+@pytest.fixture
+def reader_profile(db):
+    return UserProfile.objects.create(id=READER_ID, email="reader@example.com", name="Ada", token_balance=2)
+
+
+@pytest.fixture
+def editor(db):
+    Admin.objects.create(email=ADMIN_EMAIL, name="Editor", role=Admin.Role.ADMIN)
+    return EDITOR
+
+
+@pytest.fixture
+def research(monkeypatch):
+    """Fake Wikipedia, Wikimedia Commons, Openverse and Unsplash; tests change the dict to change the world."""
+    world = {
+        "summaries": {
+            "FESTAC 77": {
+                "title": "FESTAC 77",
+                "extract": "FESTAC 77 was a festival held in Lagos in 1977.",
+                "originalimage": {"source": "https://upload.wikimedia.org/wikipedia/commons/1/1a/Festac_stage.jpg"},
+                "content_urls": {"desktop": {"page": "https://en.wikipedia.org/wiki/FESTAC_77"}},
+            },
+            "Olusegun Obasanjo": {
+                "title": "Olusegun Obasanjo",
+                "originalimage": {"source": "https://upload.wikimedia.org/wikipedia/commons/2/2b/Obasanjo.jpg"},
+            },
+        },
+        "commons": {"FESTAC 77": [commons_file("Festac_crowd"), commons_file("Festac_poster")]},
+        "openverse": {
+            "National Theatre Lagos": [
+                {
+                    "url": "https://live.staticflickr.com/1/theatre.jpg",
+                    "title": "National Theatre, Lagos",
+                    "creator": "Kemi",
+                    "license": "by",
+                    "license_version": "2.0",
+                    "license_url": "https://creativecommons.org/licenses/by/2.0/",
+                    "source": "flickr",
+                    "foreign_landing_url": "https://www.flickr.com/photos/1",
+                    "filetype": "jpg",
+                    "width": 1200,
+                }
+            ]
+        },
+        "unsplash": [],
+        "searches": [],
+    }
+    monkeypatch.setattr(services.wikipedia, "page_summary", lambda *, title: world["summaries"].get(title))
+    monkeypatch.setattr(services.wikipedia, "search_pages", lambda *, query, limit: [])
+
+    def search_commons(*, query, limit):
+        world["searches"].append(("commons", query))
+        return world["commons"].get(query, [])
+
+    def search_openverse(*, query, page_size):
+        world["searches"].append(("openverse", query))
+        return world["openverse"].get(query, [])
+
+    monkeypatch.setattr(services.wikipedia, "search_commons_images", search_commons)
+    monkeypatch.setattr(services.openverse, "search_images", search_openverse)
+    monkeypatch.setattr(services.unsplash, "search_photos", lambda *, query, per_page: world["unsplash"])
+    return world
+
+
+def queued_job(user=READER, **fields) -> StoryGeneration:
+    return services.start_story_generation(user=user, topic="Festac", **fields)
+
+
+def run(generation: StoryGeneration) -> StoryGeneration:
+    services.run_story_generation(generation_id=generation.id)
+    generation.refresh_from_db()
+    return generation
+
+
+def test_starting_a_story_job_takes_one_token(reader_profile, django_capture_on_commit_callbacks):
+    with django_capture_on_commit_callbacks(execute=True):
+        generation = queued_job(era="1970s", tone="solemn", region="Global")
+
+    reader_profile.refresh_from_db()
+    assert reader_profile.token_balance == 1
+    assert generation.status == StoryGeneration.Status.QUEUED
+    assert generation.charged is True
+    assert (generation.topic, generation.era, generation.tone, generation.region) == (
+        "Festac",
+        "1970s",
+        "solemn",
+        "Global",
+    )
+    assert generation.author_email == "reader@example.com"
+
+
+def test_a_reader_without_tokens_cannot_start_a_job(reader_profile):
+    reader_profile.token_balance = 0
+    reader_profile.save()
+
+    with pytest.raises(InsufficientTokensError):
+        queued_job()
+
+    assert not StoryGeneration.objects.exists()
+
+
+def test_a_second_job_while_one_is_running_is_refused_and_costs_nothing(reader_profile):
+    queued_job()
+
+    with pytest.raises(StoryGenerationInProgressError):
+        queued_job()
+
+    reader_profile.refresh_from_db()
+    assert reader_profile.token_balance == 1
+
+
+def test_admins_write_for_free(editor):
+    generation = queued_job(user=EDITOR)
+
+    assert generation.charged is False
+
+
+def test_readers_cannot_start_editorial_jobs(reader_profile):
+    with pytest.raises(StoryForbiddenError):
+        queued_job(editorial=True)
+
+
+def test_a_job_is_queued_on_cloud_tasks_when_configured(
+    reader_profile, cloud_tasks, monkeypatch, django_capture_on_commit_callbacks
+):
+    queued = []
+    monkeypatch.setattr(services.cloud_tasks, "enqueue_http_task", lambda **task: queued.append(task))
+
+    with django_capture_on_commit_callbacks(execute=True):
+        generation = queued_job()
+
+    assert queued == [
+        {
+            "path": "/api/tasks/run-story-generation/",
+            "payload": {"generation_id": str(generation.id)},
+            "name": f"story-generation-{generation.id}",
+        }
+    ]
+
+
+def test_a_finished_job_saves_a_draft_story_from_real_material(reader_profile, research, gemini_calls, sent_emails):
+    queue, calls = gemini_calls
+    queue.extend([json.dumps(ANALYSIS), json.dumps(WRITTEN)])
+
+    generation = run(queued_job())
+
+    assert generation.status == StoryGeneration.Status.SUCCEEDED
+    assert generation.step == services.STEP_LAYING_OUT
+    story = generation.story
+    assert story.is_published is False
+    assert story.prompt == "Festac"
+    assert story.title == "FESTAC 77"
+    meta = story.content["story"]
+    ai_story = meta["aiStoryData"]
+    assert "FESTAC 77 was a festival held in Lagos in 1977." in calls[1]["prompt"]
+    assert ai_story["image"] == "https://upload.wikimedia.org/wikipedia/commons/1/1a/Festac_stage.jpg"
+    assert [photo["credit"]["source"] for photo in ai_story["photos"]] == [
+        "Wikimedia Commons",
+        "Wikimedia Commons",
+        "Flickr",
+        "Wikimedia Commons",
+    ]
+    assert ai_story["photos"][1]["credit"] == {
+        "creator": "Ola",
+        "license": "CC BY-SA 4.0",
+        "licenseUrl": "",
+        "source": "Wikimedia Commons",
+        "sourceUrl": "https://commons.wikimedia.org/wiki/File:Festac_crowd.jpg",
+    }
+    assert ai_story["photos"][2]["credit"]["license"] == "CC BY 2.0"
+    assert ai_story["people"][0]["image"] == "https://upload.wikimedia.org/wikipedia/commons/2/2b/Obasanjo.jpg"
+    assert ai_story["sources"][0] == "Wikipedia: FESTAC 77 (https://en.wikipedia.org/wiki/FESTAC_77)"
+    assert meta["templatePlan"]["archetype"] == "cultural_renaissance"
+    assert meta["templatePlan"]["sequence"] == [
+        "hero",
+        "media",
+        "chapter",
+        "prose",
+        "gallery",
+        "timeline",
+        "glossary",
+        "ending",
+    ]
+    assert meta["year"] == 1977
+    assert meta["isUserStory"] is True
+    assert story.content["script"] is None
+    assert [email["subject"] for email in sent_emails()] == ["Your story is ready. Hot off the drum."]
+    reader_profile.refresh_from_db()
+    assert reader_profile.token_balance == 1
+
+
+def test_research_falls_back_to_what_the_reader_typed(reader_profile, research, gemini_calls):
+    research["summaries"]["Festac"] = research["summaries"].pop("FESTAC 77")
+    queue, calls = gemini_calls
+    queue.extend(
+        [json.dumps({**ANALYSIS, "canonicalTitle": "FESTAC 77: Pan-African Renaissance"}), json.dumps(WRITTEN)]
+    )
+
+    run(queued_job())
+
+    assert "FESTAC 77 was a festival held in Lagos in 1977." in calls[1]["prompt"]
+
+
+def test_sections_without_material_are_left_out_not_invented(reader_profile, research, gemini_calls):
+    queue, _ = gemini_calls
+    queue.extend([json.dumps(ANALYSIS), json.dumps({**WRITTEN, "timeline": [], "terms": [], "people": []})])
+
+    ai_story = run(queued_job()).story.content["story"]["aiStoryData"]
+
+    for key in ("quote", "stats", "facts", "claims", "quiz", "people", "timeline", "terms", "compare", "places"):
+        assert key not in ai_story
+
+
+def test_a_story_without_any_photo_keeps_an_empty_cover(reader_profile, research, gemini_calls):
+    research["summaries"]["FESTAC 77"].pop("originalimage")
+    research["commons"] = {}
+    research["openverse"] = {}
+    queue, _ = gemini_calls
+    queue.extend([json.dumps(ANALYSIS), json.dumps(WRITTEN)])
+
+    story = run(queued_job()).story
+
+    assert story.cover_image is None
+    assert story.content["story"]["aiStoryData"]["photos"] == []
+    assert "gallery" not in story.content["story"]["templatePlan"]["sequence"]
+
+
+def test_photos_that_are_small_unlicensed_drawings_or_fair_use_are_skipped(reader_profile, research, gemini_calls):
+    research["summaries"]["FESTAC 77"]["originalimage"] = {
+        "source": "https://upload.wikimedia.org/wikipedia/en/3/3c/Festac_logo.png"
+    }
+    research["commons"] = {
+        "FESTAC 77": [
+            commons_file("Small", width=300),
+            commons_file("Unlicensed", license_name=""),
+            commons_file("Drawing", mime="image/svg+xml"),
+            commons_file("Kept"),
+        ]
+    }
+    queue, _ = gemini_calls
+    queue.extend([json.dumps(ANALYSIS), json.dumps(WRITTEN)])
+
+    photos = run(queued_job()).story.content["story"]["aiStoryData"]["photos"]
+
+    assert [photo["caption"] for photo in photos] == ["Kept", "National Theatre, Lagos"]
+
+
+def test_a_failed_photo_source_does_not_fail_the_story(reader_profile, research, gemini_calls, monkeypatch):
+    def broken(**kwargs):
+        raise IntegrationError(upstream_status=504)
+
+    monkeypatch.setattr(services.openverse, "search_images", broken)
+    queue, _ = gemini_calls
+    queue.extend([json.dumps(ANALYSIS), json.dumps(WRITTEN)])
+
+    assert run(queued_job()).status == StoryGeneration.Status.SUCCEEDED
+
+
+def test_a_rejected_topic_gives_the_token_back_and_says_why(reader_profile, research, gemini_calls, sent_emails):
+    queue, _ = gemini_calls
+    queue.append(
+        json.dumps({"isValid": False, "reason": "That is a maths question.", "suggestions": ["Zuma Rock", "FESTAC 77"]})
+    )
+
+    generation = run(queued_job())
+
+    assert generation.status == StoryGeneration.Status.REJECTED
+    assert generation.failure_reason == "That is a maths question."
+    assert generation.suggestions == ["Zuma Rock", "FESTAC 77"]
+    reader_profile.refresh_from_db()
+    assert reader_profile.token_balance == 2
+    email = sent_emails()[0]
+    assert email["subject"] == "We couldn't finish your story"
+    assert "Zuma Rock" in email["html"]
+    assert "Your token is back." in email["html"]
+
+
+def test_a_failed_job_gives_the_token_back(reader_profile, research, gemini_calls, groq_calls, sent_emails):
+    queue, _ = gemini_calls
+    queue.append(json.dumps(ANALYSIS))
+    queue.extend([IntegrationError(upstream_status=400)] * len(services.GEMINI_MODELS))
+    groq_queue, _ = groq_calls
+    groq_queue.extend([IntegrationError(upstream_status=400)] * len(services.GROQ_MODELS))
+
+    generation = run(queued_job())
+
+    assert generation.status == StoryGeneration.Status.FAILED
+    assert generation.story is None
+    assert not UserStory.objects.exists()
+    reader_profile.refresh_from_db()
+    assert reader_profile.token_balance == 2
+    assert [email["subject"] for email in sent_emails()] == ["We couldn't finish your story"]
+
+
+def test_running_a_job_twice_does_nothing_the_second_time(reader_profile, research, gemini_calls):
+    queue, calls = gemini_calls
+    queue.extend([json.dumps(ANALYSIS), json.dumps(WRITTEN)])
+    generation = run(queued_job())
+
+    services.run_story_generation(generation_id=generation.id)
+
+    assert len(calls) == 2
+    assert UserStory.objects.count() == 1
+
+
+def test_stuck_jobs_are_failed_and_refunded(reader_profile, sent_emails):
+    generation = queued_job()
+    StoryGeneration.objects.filter(id=generation.id).update(
+        status=StoryGeneration.Status.RUNNING, started_at=timezone.now() - timedelta(minutes=11)
+    )
+
+    assert services.fail_stale_story_generations() == 1
+
+    generation.refresh_from_db()
+    assert generation.status == StoryGeneration.Status.FAILED
+    reader_profile.refresh_from_db()
+    assert reader_profile.token_balance == 2
+
+
+def test_recent_jobs_are_not_stuck(reader_profile):
+    queued_job()
+
+    assert services.fail_stale_story_generations() == 0
+
+
+def test_an_editorial_job_rewrites_the_chosen_story_without_emailing(editor, research, gemini_calls, sent_emails):
+    UserStory.objects.create(author_id=ADMIN_ID, title="Old", prompt="Old", slug="festac-77", is_published=True)
+    queue, _ = gemini_calls
+    queue.extend([json.dumps(ANALYSIS), json.dumps(WRITTEN)])
+
+    story = run(queued_job(user=EDITOR, target_slug="festac-77")).story
+
+    assert story.slug == "festac-77"
+    assert story.is_published is True
+    assert story.author_name == "Towncrier Editorial"
+    assert story.content["story"]["isEditorial"] is True
+    assert story.content["story"]["isUserStory"] is False
+    assert sent_emails() == []
+
+
+def test_a_draft_for_a_story_request_carries_the_requester(editor, research, gemini_calls):
+    request = StoryRequest.objects.create(topic="Festac", email="asker@example.com")
+    queue, _ = gemini_calls
+    queue.extend([json.dumps(ANALYSIS), json.dumps(WRITTEN)])
+
+    meta = run(queued_job(user=EDITOR, story_request_id=request.id)).story.content["story"]
+
+    assert meta["requestId"] == str(request.id)
+    assert meta["requesterEmail"] == "asker@example.com"
+    assert meta["isEditorial"] is True
+
+
+def test_a_route_map_needs_a_real_expedition(reader_profile, research, gemini_calls):
+    stops = [{"name": "Niani", "note": "Start", "x": 20, "y": 60}, {"name": "Mecca", "note": "End", "x": 80, "y": 30}]
+    queue, _ = gemini_calls
+    queue.extend(
+        [
+            json.dumps({**ANALYSIS, "canonicalTitle": "Mansa Musa's pilgrimage to Mecca"}),
+            json.dumps({**WRITTEN, "title": "Mansa Musa's pilgrimage", "hasJourney": True, "journeyStops": stops}),
+        ]
+    )
+
+    meta = run(queued_job()).story.content["story"]
+
+    assert "map" in meta["templatePlan"]["sequence"]
+    assert meta["aiStoryData"]["places"] == stops

@@ -40,6 +40,16 @@ uv run python manage.py send_queued_emails --watch
 
 It sends up to 50 at a time, retries a failed email up to 3 times, and skips readers who unsubscribed after it was queued. Without it, queued emails just wait. In production it runs as a scheduled job (see the audit's Phase 5).
 
+## Running story jobs
+
+AI Studio stories are written by a background job (`StoryGeneration`). In production Cloud Tasks runs each job; locally there is no Cloud Tasks, so run the worker next to `runserver`:
+
+```sh
+uv run python manage.py run_story_generations --watch
+```
+
+It also ends jobs stuck for more than 10 minutes and gives their token back. Without it, a story started in the Studio stays "queued".
+
 ## Email webhooks locally
 
 Brevo's delivery-status and inbound webhooks need a public HTTPS URL. Use a Cloudflare quick tunnel (free, no account; install with `winget install Cloudflare.cloudflared`):
@@ -60,6 +70,18 @@ curl -X POST "<the List-Unsubscribe URL>" -H "Content-Type: application/x-www-fo
 ```
 
 Brevo has one set of webhooks per account, so while they point at your tunnel, production gets no delivery status or replies. At deploy, run the same command with the production backend URL, and don't run it against a tunnel afterwards.
+
+## Openverse image search
+
+Openverse works without credentials, at a lower rate limit. To register an application for a higher one, run this once (the name must be unique across Openverse; use a mailbox you read):
+
+```sh
+curl -X POST https://api.openverse.org/v1/auth_tokens/register/ \
+  -H "Content-Type: application/json" \
+  -d '{"name": "The Towncrier", "description": "Finds openly licensed historical photos for history stories on thetowncrier.fyi, shown with credit and licence.", "email": "<your mailbox>"}'
+```
+
+The answer holds `client_id` and `client_secret`; Openverse never shows them again. Put them in `.env` as `OPENVERSE_CLIENT_ID` and `OPENVERSE_CLIENT_SECRET`, then click the link in Openverse's email: until then the application has anonymous limits. The server exchanges them for an access token and caches it until shortly before it expires.
 
 ## Production image
 

@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from apps.stories.models import UserStory
+from apps.stories.models import StoryGeneration, UserStory
 
 
 class UserStoryInputSerializer(serializers.ModelSerializer):
@@ -56,26 +56,6 @@ class UserStoryOutputSerializer(serializers.ModelSerializer):
         )
 
 
-class TopicAnalysisInputSerializer(serializers.Serializer):
-    topic = serializers.CharField()
-
-
-class TopicAnalysisOutputSerializer(serializers.Serializer):
-    success = serializers.BooleanField()
-    analysis = serializers.JSONField()
-
-
-class StorySynthesisInputSerializer(serializers.Serializer):
-    topic = serializers.CharField()
-    context_extract = serializers.CharField(required=False, allow_blank=True, default="")
-
-
-class StorySynthesisOutputSerializer(serializers.Serializer):
-    success = serializers.BooleanField()
-    story = serializers.JSONField()
-    token_balance = serializers.IntegerField(allow_null=True)
-
-
 class StoryUnlockOutputSerializer(serializers.Serializer):
     unlocked = serializers.BooleanField()
     token_balance = serializers.IntegerField(allow_null=True)
@@ -83,15 +63,6 @@ class StoryUnlockOutputSerializer(serializers.Serializer):
 
 class StoryUnlockListOutputSerializer(serializers.Serializer):
     slugs = serializers.ListField(child=serializers.CharField())
-
-
-class StoryImageSearchInputSerializer(serializers.Serializer):
-    query = serializers.CharField()
-    max_results = serializers.IntegerField(min_value=1, max_value=30, default=4)
-
-
-class StoryImageSearchOutputSerializer(serializers.Serializer):
-    results = serializers.ListField(child=serializers.JSONField())
 
 
 class SocialPreviewInputSerializer(serializers.Serializer):
@@ -149,6 +120,17 @@ class GeneratedQuizQuestionSerializer(serializers.Serializer):
         return attrs
 
 
+class GeneratedTermSerializer(serializers.Serializer):
+    term = serializers.CharField()
+    meaning = serializers.CharField()
+
+
+class GeneratedLegacySerializer(serializers.Serializer):
+    title = serializers.CharField()
+    body = serializers.CharField()
+    when = serializers.CharField(required=False, allow_blank=True)
+
+
 class GeneratedJourneyStopSerializer(serializers.Serializer):
     name = serializers.CharField()
     note = serializers.CharField(required=False, allow_blank=True)
@@ -157,9 +139,12 @@ class GeneratedJourneyStopSerializer(serializers.Serializer):
 
 
 class GeneratedStorySerializer(serializers.Serializer):
-    """The shape the model must return. Sections may be missing, but a section that is there must be well formed."""
+    """The shape the model must return. Optional sections may be missing, but one that is there must be well formed."""
 
     title = serializers.CharField()
+    hook = serializers.CharField()
+    summary = serializers.CharField()
+    body = serializers.ListField(child=serializers.CharField(), min_length=2)
     chapters = GeneratedChapterSerializer(many=True, allow_empty=False)
     quote = GeneratedQuoteSerializer(required=False)
     timeline = GeneratedTimelineItemSerializer(many=True, required=False)
@@ -168,8 +153,41 @@ class GeneratedStorySerializer(serializers.Serializer):
     facts = GeneratedFactSerializer(many=True, required=False)
     claims = GeneratedClaimSerializer(many=True, required=False)
     takeaways = serializers.ListField(child=serializers.CharField(), required=False)
+    terms = GeneratedTermSerializer(many=True, required=False)
+    legacy = GeneratedLegacySerializer(many=True, required=False)
+    mediaTranscript = serializers.ListField(child=serializers.CharField(), required=False)  # noqa: N815
     quiz = GeneratedQuizQuestionSerializer(many=True, required=False)
     imageSearchKeywords = serializers.ListField(child=serializers.CharField(), required=False)  # noqa: N815
     hasJourney = serializers.BooleanField(required=False)  # noqa: N815
     journeyStops = GeneratedJourneyStopSerializer(many=True, required=False)  # noqa: N815
     hasContrast = serializers.BooleanField(required=False)  # noqa: N815
+
+
+class StoryGenerationInputSerializer(serializers.Serializer):
+    topic = serializers.CharField(max_length=200)
+    era = serializers.CharField(max_length=80, required=False, allow_blank=True, default="")
+    tone = serializers.ChoiceField(choices=StoryGeneration.Tone.choices, default=StoryGeneration.Tone.DRAMATIC)
+    region = serializers.ChoiceField(choices=StoryGeneration.Region.choices, default=StoryGeneration.Region.NIGERIA)
+    editorial = serializers.BooleanField(default=False)
+    target_slug = serializers.CharField(required=False, allow_blank=True, default="")
+    story_request_id = serializers.UUIDField(required=False, allow_null=True, default=None)
+
+
+class StoryGenerationOutputSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    status = serializers.CharField()
+    step = serializers.IntegerField()
+    topic = serializers.CharField()
+    era = serializers.CharField()
+    tone = serializers.CharField()
+    region = serializers.CharField()
+    editorial = serializers.BooleanField()
+    failure_reason = serializers.CharField()
+    suggestions = serializers.ListField(child=serializers.CharField())
+    story_slug = serializers.CharField(source="story.slug", allow_null=True, default=None)
+    created_at = serializers.DateTimeField()
+    finished_at = serializers.DateTimeField(allow_null=True)
+
+
+class StoryGenerationTaskInputSerializer(serializers.Serializer):
+    generation_id = serializers.UUIDField()

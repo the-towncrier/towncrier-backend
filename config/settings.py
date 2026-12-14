@@ -90,6 +90,8 @@ SITE_URL = env("SITE_URL", default="http://localhost:3000").rstrip("/")
 GEMINI_API_KEY = env("GEMINI_API_KEY", default="")
 GROQ_API_KEY = env("GROQ_API_KEY", default="")
 UNSPLASH_ACCESS_KEY = env("UNSPLASH_ACCESS_KEY", default="")
+OPENVERSE_CLIENT_ID = env("OPENVERSE_CLIENT_ID", default="")
+OPENVERSE_CLIENT_SECRET = env("OPENVERSE_CLIENT_SECRET", default="")
 PAYSTACK_TEST_SECRET_KEY = env("PAYSTACK_TEST_SECRET_KEY", default="")
 PAYSTACK_LIVE_SECRET_KEY = env("PAYSTACK_LIVE_SECRET_KEY", default="")
 CLOUD_TASKS_PROJECT = env("CLOUD_TASKS_PROJECT", default="")
@@ -136,9 +138,7 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": ["apps.core.authentication.NeonJWTAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["apps.accounts.permissions.IsAdmin"],
     "DEFAULT_THROTTLE_RATES": {
-        "topic_analysis": "30/hour",
-        "story_synthesis": "10/hour",
-        "image_search": "60/hour",
+        "story_generation": "10/hour",
         "checkout": "30/hour",
         "payment_verify": "60/hour",
         "subscription_cancel": "20/hour",

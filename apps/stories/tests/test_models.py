@@ -4,7 +4,7 @@ import pytest
 from django.db import IntegrityError, transaction
 
 from apps.accounts.models import UserProfile
-from apps.stories.models import StoryUnlock, UserStory, default_slug
+from apps.stories.models import StoryGeneration, StoryUnlock, UserStory, default_slug
 
 
 def test_default_slug_replaces_non_alphanumerics_and_appends_id_prefix():
@@ -46,3 +46,29 @@ def test_a_story_can_be_unlocked_by_a_reader_only_once(db):
 
     with pytest.raises(IntegrityError), transaction.atomic():
         StoryUnlock.objects.create(user=reader, story=story)
+
+
+def test_a_reader_can_have_only_one_story_job_in_progress(db):
+    author_id = uuid.uuid4()
+    StoryGeneration.objects.create(author_id=author_id, author_email="a@b.co", topic="Festac")
+
+    with pytest.raises(IntegrityError), transaction.atomic():
+        StoryGeneration.objects.create(
+            author_id=author_id, author_email="a@b.co", topic="Zuma", status=StoryGeneration.Status.RUNNING
+        )
+
+
+def test_finished_story_jobs_do_not_block_a_new_one(db):
+    author_id = uuid.uuid4()
+    StoryGeneration.objects.create(
+        author_id=author_id, author_email="a@b.co", topic="Festac", status=StoryGeneration.Status.FAILED
+    )
+
+    StoryGeneration.objects.create(author_id=author_id, author_email="a@b.co", topic="Zuma")
+
+    assert StoryGeneration.objects.filter(author_id=author_id).count() == 2
+
+
+def test_story_job_status_is_checked_by_the_database(db):
+    with pytest.raises(IntegrityError), transaction.atomic():
+        StoryGeneration.objects.create(author_id=uuid.uuid4(), author_email="a@b.co", topic="Festac", status="done")
