@@ -13,7 +13,7 @@ Each branch has its own data and its own Neon Auth users. Create throwaway branc
 
 ## Connections
 
-- The app uses the **pooled** connection string (host contains `-pooler`). PgBouncer runs in transaction mode, so server-side cursors are disabled in settings and `CONN_MAX_AGE` defaults to 0.
+- The app uses the **pooled** connection string (host contains `-pooler`). PgBouncer runs in transaction mode, so server-side cursors are disabled in settings and `CONN_MAX_AGE` defaults to 60 seconds. Connections are reused: a new one to Neon costs about 1.2 s, a reused one about 0.15 s.
 - Tests switch to the direct host automatically; see [testing.md](testing.md).
 
 ## Migrations

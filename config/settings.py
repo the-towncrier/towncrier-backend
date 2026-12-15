@@ -68,7 +68,7 @@ TEMPLATES = [
 DATABASES = {"default": env.db("DATABASE_URL")}
 # Optional local Postgres for pytest only; much faster than a remote Neon branch.
 TEST_DATABASE_URL = env("TEST_DATABASE_URL", default="")
-DATABASES["default"]["CONN_MAX_AGE"] = env.int("DB_CONN_MAX_AGE", default=0)
+DATABASES["default"]["CONN_MAX_AGE"] = env.int("DB_CONN_MAX_AGE", default=60)
 # Neon's pooler runs PgBouncer in transaction mode, which does not support server-side cursors.
 DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
 
