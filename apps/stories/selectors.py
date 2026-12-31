@@ -27,8 +27,7 @@ def get_published_story_by_slug(*, slug: str) -> UserStory | None:
 def _visible_stories(*, viewer_id: str | None, is_admin: bool) -> QuerySet[UserStory]:
     if is_admin:
         return UserStory.objects.all()
-    # Editorial rows carry "coming soon" and unpublish overrides that every visitor needs.
-    visible = Q(is_published=True) | Q(content__story__isEditorial=True)
+    visible = Q(is_published=True) | Q(is_coming_soon=True, content__story__isEditorial=True)
     if viewer_id:
         visible |= Q(author_id=viewer_id)
     return UserStory.objects.filter(visible)

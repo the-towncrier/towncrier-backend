@@ -508,6 +508,7 @@ def test_a_finished_job_saves_a_draft_story_from_real_material(reader_profile, r
     assert generation.step == services.STEP_LAYING_OUT
     story = generation.story
     assert story.is_published is False
+    assert story.is_coming_soon is False
     assert story.prompt == "Festac"
     assert story.title == "FESTAC 77"
     meta = story.content["story"]
@@ -727,6 +728,18 @@ def test_recent_jobs_are_not_stuck(reader_profile):
     queued_job()
 
     assert services.fail_stale_story_generations() == 0
+
+
+def test_rewriting_a_coming_soon_story_keeps_it_coming_soon(editor, research, gemini_calls):
+    UserStory.objects.create(
+        author_id=ADMIN_ID, title="Old", prompt="Old", slug="amina", is_coming_soon=True, content={"story": {}}
+    )
+    queue, _ = gemini_calls
+    queue.extend([json.dumps(ANALYSIS), json.dumps(WRITTEN)])
+
+    story = run(queued_job(user=EDITOR, target_slug="amina")).story
+
+    assert (story.is_published, story.is_coming_soon) == (False, True)
 
 
 def test_an_editorial_job_rewrites_the_chosen_story_without_emailing(editor, research, gemini_calls, sent_emails):

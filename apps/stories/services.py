@@ -105,18 +105,19 @@ def set_user_story_status(
     """A newsletter goes to every active subscriber once per story, however often the story is published."""
     story = selectors.get_user_story(slug=slug, for_update=True)
     _ensure_can_change(story=story, user_id=user_id, is_admin=is_admin)
-    if newsletter and not is_admin:
-        raise StoryForbiddenError("Only admins can send a newsletter.")
+    if (newsletter or status == "coming-soon") and not is_admin:
+        raise StoryForbiddenError("Only admins can send a newsletter or announce a story.")
     is_published = status == "published"
     story.is_published = is_published
+    story.is_coming_soon = status == "coming-soon"
     if story.content is not None:
         content = dict(story.content) if isinstance(story.content, dict) else {}
         if isinstance(content.get("story"), dict):
-            content["story"] = {**content["story"], "status": "published" if is_published else "in-research"}
+            content["story"] = {**content["story"], "status": constants.STORY_STATUS_LABELS[status]}
         else:
             content.pop("story", None)
         story.content = content
-    update_fields = ["is_published", "content"]
+    update_fields = ["is_published", "is_coming_soon", "content"]
     if newsletter and is_published and story.newsletter_sent_at is None:
         messaging.queue_broadcast(
             **newsletter, audience=messaging.SUBSCRIBERS_AUDIENCE, category="newsletter", admin_name="Story publish"
@@ -856,7 +857,7 @@ def _build_story_content(*, generation, slug, analysis, written, wiki, photos, p
         "region": generation.region,
         "image": ai_story["image"],
         "imageAlt": ai_story["imageAlt"],
-        "status": "in-research",
+        "status": constants.STORY_STATUS_LABELS["draft"],
         "readMinutes": read_minutes,
         "formats": [*(["Photos"] if photos else []), "Soundscape", "Interactive story"],
         "theme": constants.STORY_THEME,

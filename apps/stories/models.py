@@ -21,6 +21,7 @@ class UserStory(BaseModel):
     content = models.JSONField(default=list)
     cover_image = models.TextField(null=True, blank=True)
     is_published = models.BooleanField(default=False)
+    is_coming_soon = models.BooleanField(default=False)
     is_archived = models.BooleanField(default=False)
     slug = models.TextField(unique=True, null=True, blank=True)
     views = models.IntegerField(default=0)

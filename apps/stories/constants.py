@@ -176,3 +176,29 @@ UNSPLASH_LICENSE = "Unsplash License"
 UNSPLASH_LICENSE_URL = "https://unsplash.com/license"
 COMMONS_FILE_URL = "https://commons.wikimedia.org/wiki/File:"
 WIKIMEDIA_COMMONS_PATH = "/wikipedia/commons/"
+
+# What the public sees of a story announced as coming soon: a card and a "still digging" page, never the text.
+COMING_SOON_TEASER_FIELDS = (
+    "slug",
+    "title",
+    "hook",
+    "summary",
+    "period",
+    "year",
+    "categories",
+    "region",
+    "image",
+    "imageAlt",
+    "status",
+    "readMinutes",
+    "formats",
+    "theme",
+    "chapters",
+    "isEditorial",
+    "isUserStory",
+    "authorName",
+    "authorAvatar",
+)
+
+# The "status" the frontend reads inside a story. In-research is what its coming-soon page is called.
+STORY_STATUS_LABELS = {"draft": "draft", "coming-soon": "in-research", "published": "published"}

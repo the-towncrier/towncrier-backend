@@ -35,7 +35,7 @@ class UserStoryListView(APIView):
         serializer = UserStoryListInputSerializer(data=request.query_params)
         serializer.is_valid(raise_exception=True)
         stories = selectors.list_user_stories(**_viewer(request), **serializer.validated_data)
-        return Response(UserStoryOutputSerializer(stories, many=True).data)
+        return Response(UserStoryOutputSerializer(stories, many=True, context={"viewer": _viewer(request)}).data)
 
 
 class UserStoryDetailView(APIView):
@@ -45,7 +45,7 @@ class UserStoryDetailView(APIView):
     @extend_schema(responses=UserStoryOutputSerializer)
     def get(self, request, slug):
         story = selectors.get_visible_user_story(slug=slug, **_viewer(request))
-        return Response(UserStoryOutputSerializer(story).data)
+        return Response(UserStoryOutputSerializer(story, context={"viewer": _viewer(request)}).data)
 
     @extend_schema(request=UserStoryInputSerializer, responses=UserStoryOutputSerializer)
     def put(self, request, slug):
