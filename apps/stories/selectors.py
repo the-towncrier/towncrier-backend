@@ -12,7 +12,11 @@ def list_user_stories(*, viewer_id: str | None, is_admin: bool, author_id=None) 
 
 
 def get_visible_user_story(*, slug: str, viewer_id: str | None, is_admin: bool) -> UserStory:
-    return get_object_or_404(_visible_stories(viewer_id=viewer_id, is_admin=is_admin), slug=slug)
+    stories = _visible_stories(viewer_id=viewer_id, is_admin=is_admin)
+    if viewer_id:
+        # A reader keeps what they paid for after it is unpublished or archived.
+        stories |= UserStory.objects.filter(pk__in=StoryUnlock.objects.filter(user_id=viewer_id).values("story_id"))
+    return get_object_or_404(stories, slug=slug)
 
 
 def get_user_story(*, slug: str, for_update: bool = False) -> UserStory:
@@ -28,6 +32,7 @@ def _visible_stories(*, viewer_id: str | None, is_admin: bool) -> QuerySet[UserS
     if is_admin:
         return UserStory.objects.all()
     visible = Q(is_published=True) | Q(is_coming_soon=True, content__story__isEditorial=True)
+    visible &= Q(is_archived=False)
     if viewer_id:
         visible |= Q(author_id=viewer_id)
     return UserStory.objects.filter(visible)

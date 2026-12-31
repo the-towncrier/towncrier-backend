@@ -76,7 +76,7 @@ class UserStoryOutputSerializer(serializers.ModelSerializer):
 def _can_read_in_full(*, story, viewer, unlocked) -> bool:
     if viewer["is_admin"] or str(story.author_id) == str(viewer["viewer_id"]):
         return True
-    return story.is_published and (is_editorial(story.content) or story.slug in unlocked)
+    return story.slug in unlocked or (story.is_published and is_editorial(story.content))
 
 
 class StoryUnlockOutputSerializer(serializers.Serializer):
