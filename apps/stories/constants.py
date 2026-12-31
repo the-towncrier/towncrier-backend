@@ -193,6 +193,7 @@ COMING_SOON_TEASER_FIELDS = (
     "readMinutes",
     "formats",
     "theme",
+    "soundscape",
     "chapters",
     "isEditorial",
     "isUserStory",

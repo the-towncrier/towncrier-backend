@@ -203,7 +203,7 @@ def test_visitors_get_only_the_teaser_of_a_coming_soon_story(db, api_client):
         assert row["prompt"] == ""
 
 
-def test_admins_and_published_rows_keep_their_full_content(db, admin_client, api_client):
+def test_admins_and_published_editorial_rows_keep_their_full_content(db, admin_client, api_client):
     make_story("amina", is_coming_soon=True, content=COMING_SOON_CONTENT)
     make_story("live", is_published=True, content=COMING_SOON_CONTENT)
 
@@ -431,6 +431,58 @@ def test_a_story_that_is_not_published_cannot_be_unlocked(authenticated_client):
 def test_unlocking_needs_sign_in(api_client):
     assert api_client.post(UNLOCK_URL).status_code == 401
     assert api_client.get("/api/stories/unlocks/").status_code == 401
+
+
+COMMUNITY_CONTENT = {
+    "story": {"title": "Zuma", "hook": "A rock", "chapters": ["Rise"], "aiStoryData": {"body": "the paid text"}},
+    "script": {"lines": ["the paid narration"]},
+}
+TEASER_CONTENT = {"story": {"title": "Zuma", "hook": "A rock"}}
+
+
+def story_rows(client):
+    return client.get("/api/user-stories/").json()[0], client.get("/api/user-stories/zuma-rock/").json()
+
+
+@pytest.mark.usefixtures("reader")
+def test_a_locked_community_story_is_only_a_teaser(api_client, authenticated_client):
+    community_story(content=COMMUNITY_CONTENT)
+
+    for client in (api_client, authenticated_client):
+        for row in story_rows(client):
+            assert (row["content"], row["prompt"]) == (TEASER_CONTENT, "")
+
+
+@pytest.mark.usefixtures("reader")
+def test_unlocking_opens_the_story_but_lists_stay_teasers(authenticated_client):
+    community_story(content=COMMUNITY_CONTENT)
+
+    authenticated_client.post(UNLOCK_URL)
+    listed, detail = story_rows(authenticated_client)
+
+    assert (detail["content"], detail["prompt"]) == (COMMUNITY_CONTENT, "Zuma")
+    assert listed["content"] == TEASER_CONTENT
+
+
+@pytest.mark.usefixtures("reader")
+def test_authors_read_their_community_story_without_unlocking(authenticated_client):
+    community_story(author_id=READER_ID, content=COMMUNITY_CONTENT)
+
+    for row in story_rows(authenticated_client):
+        assert row["content"] == COMMUNITY_CONTENT
+
+
+def test_admins_read_a_community_story_without_unlocking(admin_client):
+    community_story(content=COMMUNITY_CONTENT)
+
+    for row in story_rows(admin_client):
+        assert row["content"] == COMMUNITY_CONTENT
+
+
+def test_a_locked_story_without_story_data_sends_no_content(db, api_client):
+    community_story(content={"script": {"lines": ["the paid narration"]}})
+
+    assert api_client.get("/api/user-stories/zuma-rock/").json()["content"] == {}
 
 
 GENERATIONS_URL = "/api/stories/generations/"

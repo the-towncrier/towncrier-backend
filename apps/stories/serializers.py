@@ -1,7 +1,7 @@
 from rest_framework import serializers
 
 from apps.stories import constants
-from apps.stories.models import StoryGeneration, UserStory
+from apps.stories.models import StoryGeneration, UserStory, is_editorial
 
 
 class UserStoryInputSerializer(serializers.ModelSerializer):
@@ -61,16 +61,22 @@ class UserStoryOutputSerializer(serializers.ModelSerializer):
     def to_representation(self, story):
         data = super().to_representation(story)
         viewer = self.context.get("viewer")
-        if viewer and not story.is_published and not _can_see_everything(story=story, viewer=viewer):
+        unlocked = self.context.get("unlocked_slugs", ())
+        if viewer and not _can_read_in_full(story=story, viewer=viewer, unlocked=unlocked):
             meta = story.content.get("story") if isinstance(story.content, dict) else None
             teaser = {key: meta[key] for key in constants.COMING_SOON_TEASER_FIELDS if key in (meta or {})}
+            if story.is_published:
+                # Chapter titles are part of what a reader pays to unlock.
+                teaser.pop("chapters", None)
             data["prompt"] = ""
-            data["content"] = {"story": teaser}
+            data["content"] = {"story": teaser} if teaser else {}
         return data
 
 
-def _can_see_everything(*, story, viewer) -> bool:
-    return viewer["is_admin"] or str(story.author_id) == str(viewer["viewer_id"])
+def _can_read_in_full(*, story, viewer, unlocked) -> bool:
+    if viewer["is_admin"] or str(story.author_id) == str(viewer["viewer_id"]):
+        return True
+    return story.is_published and (is_editorial(story.content) or story.slug in unlocked)
 
 
 class StoryUnlockOutputSerializer(serializers.Serializer):

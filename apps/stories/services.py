@@ -27,7 +27,7 @@ from apps.stories.exceptions import (
     StoryGenerationInProgressError,
     TopicRejectedError,
 )
-from apps.stories.models import StoryGeneration, StoryUnlock, UserStory
+from apps.stories.models import StoryGeneration, StoryUnlock, UserStory, is_editorial
 from apps.stories.serializers import GeneratedStorySerializer
 from integrations import cloud_tasks, europeana, gemini, groq, openverse, unsplash, wikipedia
 from integrations.exceptions import IntegrationError, IntegrationNotConfiguredError
@@ -83,12 +83,12 @@ WIKIPEDIA_STOP_WORDS = {"story", "about", "history", "nigeria", "african", "the"
 def save_user_story(
     *, slug: str, user_id: str, user_email: str | None, user_name: str | None, is_admin: bool, **fields
 ) -> UserStory:
-    if _is_editorial(fields.get("content")) and not is_admin:
+    if is_editorial(fields.get("content")) and not is_admin:
         raise StoryForbiddenError("Only admins can save editorial stories.")
     story = selectors.get_story_by_slug(slug=slug)
     if story is None:
         story = UserStory.objects.create(slug=slug, author_id=user_id, **fields)
-        if user_email and not _is_editorial(story.content):
+        if user_email and not is_editorial(story.content):
             _send_story_ready_email(story=story, email=user_email, name=user_name)
         return story
     _ensure_can_change(story=story, user_id=user_id, is_admin=is_admin)
@@ -139,14 +139,6 @@ def _ensure_can_change(*, story: UserStory, user_id: str, is_admin: bool) -> Non
         raise StoryForbiddenError
 
 
-def _is_editorial(content) -> bool:
-    return (
-        isinstance(content, dict)
-        and isinstance(content.get("story"), dict)
-        and bool(content["story"].get("isEditorial"))
-    )
-
-
 def _send_story_ready_email(*, story: UserStory, email: str, name: str | None) -> None:
     story_content = story.content.get("story") if isinstance(story.content, dict) else None
     story_content = story_content if isinstance(story_content, dict) else {}
@@ -195,7 +187,7 @@ def unlock_story(*, user, slug: str) -> int | None:
     if accounts_selectors.is_admin(user=user):
         return None
     profile = accounts_selectors.find_user_profile(user_id=user.id)
-    if str(story.author_id) != str(user.id) and not _is_editorial(story.content):
+    if str(story.author_id) != str(user.id) and not is_editorial(story.content):
         if profile is None:
             raise InsufficientTokensError
         with transaction.atomic():
