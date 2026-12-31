@@ -5,6 +5,7 @@ import math
 import re
 import secrets
 import time
+import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
@@ -29,7 +30,7 @@ from apps.stories.exceptions import (
 )
 from apps.stories.models import StoryGeneration, StoryUnlock, UserStory, is_editorial
 from apps.stories.serializers import GeneratedStorySerializer
-from integrations import cloud_tasks, europeana, gemini, groq, openverse, unsplash, wikipedia
+from integrations import cloud_tasks, europeana, gemini, groq, neon_storage, openverse, unsplash, wikipedia
 from integrations.exceptions import IntegrationError, IntegrationNotConfiguredError
 
 logger = logging.getLogger(__name__)
@@ -963,3 +964,13 @@ def _sources(*, wiki: dict | None, credited: list[dict]) -> list[str]:
 def _year_number(text: str) -> int | None:
     match = re.search(r"\b(\d{3,4})\b", text or "")
     return int(match.group(1)) if match else None
+
+
+def create_media_upload(*, content_type: str, size: int) -> dict:
+    folder, extension, _ = constants.MEDIA_UPLOAD_TYPES[content_type]
+    key = f"uploads/{folder}/{uuid.uuid4().hex}.{extension}"
+    upload_url = neon_storage.presign_upload(
+        key=key, content_type=content_type, size=size, cache_control=constants.MEDIA_UPLOAD_CACHE_CONTROL
+    )
+    headers = {"Content-Type": content_type, "Cache-Control": constants.MEDIA_UPLOAD_CACHE_CONTROL}
+    return {"upload_url": upload_url, "headers": headers, "path": f"/{key}"}

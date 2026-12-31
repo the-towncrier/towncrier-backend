@@ -203,3 +203,14 @@ COMING_SOON_TEASER_FIELDS = (
 
 # The "status" the frontend reads inside a story. In-research is what its coming-soon page is called.
 STORY_STATUS_LABELS = {"draft": "draft", "coming-soon": "in-research", "published": "published"}
+
+MB = 1024 * 1024
+# What an admin may upload as story media: folder, extension and largest size per content type.
+MEDIA_UPLOAD_TYPES = {
+    "image/jpeg": ("images", "jpg", 5 * MB),
+    "image/png": ("images", "png", 5 * MB),
+    "image/webp": ("images", "webp", 5 * MB),
+    "video/mp4": ("videos", "mp4", 25 * MB),
+}
+# Upload names are never reused, so a file can be cached for good.
+MEDIA_UPLOAD_CACHE_CONTROL = "public, max-age=31536000, immutable"
