@@ -611,3 +611,22 @@ def test_only_cloud_tasks_can_run_a_story_job(authenticated_client, cloud_tasks)
     response = authenticated_client.post(RUN_TASK_URL, {"generation_id": str(uuid.uuid4())}, format="json")
 
     assert response.status_code in (401, 403)
+
+
+@pytest.mark.usefixtures("reader")
+def test_a_reader_keeps_an_unlocked_story_after_it_is_withdrawn(authenticated_client, api_client):
+    story = community_story(content=COMMUNITY_CONTENT)
+    authenticated_client.post(UNLOCK_URL)
+    UserStory.objects.filter(pk=story.pk).update(is_published=False, is_archived=True)
+
+    response = authenticated_client.get(f"/api/user-stories/{story.slug}/")
+
+    assert response.status_code == 200
+    assert response.json()["content"] == COMMUNITY_CONTENT
+
+
+def test_an_archived_story_is_hidden_from_readers(api_client, db):
+    make_story("gone", is_published=True, is_archived=True)
+
+    assert api_client.get("/api/user-stories/gone/").status_code == 404
+    assert api_client.get("/api/user-stories/").json() == []
