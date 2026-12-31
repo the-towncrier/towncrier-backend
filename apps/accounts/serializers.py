@@ -21,9 +21,29 @@ class AdminRoleInputSerializer(serializers.Serializer):
 
 
 class AdminOutputSerializer(serializers.ModelSerializer):
+    invite_status = serializers.SerializerMethodField()
+
     class Meta:
         model = Admin
-        fields = ("id", "email", "name", "role", "created_at")
+        fields = ("id", "email", "name", "role", "created_at", "invite_status")
+
+    def get_invite_status(self, admin) -> str | None:
+        invite = getattr(admin, "invite", None)
+        return invite.status if invite else None
+
+
+class AdminInviteOutputSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    name = serializers.CharField()
+    role = serializers.CharField()
+
+
+class AdminInviteAcceptInputSerializer(serializers.Serializer):
+    password = serializers.CharField(min_length=8, max_length=128, trim_whitespace=False)
+
+
+class AdminInviteAcceptOutputSerializer(serializers.Serializer):
+    email = serializers.EmailField()
 
 
 class UserProfileSyncInputSerializer(serializers.ModelSerializer):

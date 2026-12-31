@@ -143,6 +143,7 @@ REST_FRAMEWORK = {
         "checkout": "30/hour",
         "payment_verify": "60/hour",
         "subscription_cancel": "20/hour",
+        "admin_invite": "30/hour",
     },
     "EXCEPTION_HANDLER": "apps.core.exceptions.exception_handler",
     "UNAUTHENTICATED_USER": None,

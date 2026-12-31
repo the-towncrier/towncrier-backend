@@ -8,6 +8,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from django.core.cache import cache
+from django.db import connection
 from rest_framework.test import APIClient
 
 from apps.accounts.models import Admin
@@ -185,6 +186,24 @@ def super_admin_client(db, make_token):
 @pytest.fixture(autouse=True)
 def clear_throttle_history():
     cache.clear()
+
+
+@pytest.fixture(autouse=True)
+def neon_auth_users(request):
+    """Neon Auth's user table is not a Django model, so tests get a stand-in. Call the result to add an account."""
+    if "db" not in request.fixturenames and not request.node.get_closest_marker("django_db"):
+        return None
+    request.getfixturevalue("db")
+    with connection.cursor() as cursor:
+        cursor.execute(
+            'CREATE SCHEMA IF NOT EXISTS neon_auth; CREATE TABLE neon_auth."user" (email text, "emailVerified" boolean)'
+        )
+
+    def add_account(email, verified=True):
+        with connection.cursor() as cursor:
+            cursor.execute('INSERT INTO neon_auth."user" VALUES (%s, %s)', [email, verified])
+
+    return add_account
 
 
 @pytest.fixture

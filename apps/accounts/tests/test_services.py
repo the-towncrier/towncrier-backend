@@ -154,16 +154,8 @@ def test_update_profile_changes_only_given_fields():
     assert profile.status == "active"
 
 
-@pytest.fixture
-def neon_auth_users_table():
-    with connection.cursor() as cursor:
-        cursor.execute(
-            'CREATE SCHEMA IF NOT EXISTS neon_auth; CREATE TABLE neon_auth."user" (email text, "emailVerified" boolean)'
-        )
-        cursor.execute('INSERT INTO neon_auth."user" VALUES (%s, false)', ["boss@x.co"])
-
-
-def test_seed_super_admin_signs_up_verifies_and_records_the_admin(mock_http, neon_auth_users_table):
+def test_seed_super_admin_signs_up_verifies_and_records_the_admin(mock_http, neon_auth_users):
+    neon_auth_users("boss@x.co", verified=False)
     requests = mock_http(lambda request: httpx.Response(200, json={"user": {"id": "u1"}}))
 
     admin = services.seed_super_admin(email=" Boss@x.co ", password="long-password", name="Boss")
@@ -177,7 +169,7 @@ def test_seed_super_admin_signs_up_verifies_and_records_the_admin(mock_http, neo
         assert cursor.fetchone() == (True,)
 
 
-def test_seed_super_admin_accepts_an_existing_account_and_promotes_the_admin(mock_http, neon_auth_users_table):
+def test_seed_super_admin_accepts_an_existing_account_and_promotes_the_admin(mock_http):
     mock_http(lambda request: httpx.Response(422, json={"code": "USER_ALREADY_EXISTS", "message": "exists"}))
     Admin.objects.create(email="boss@x.co", role="admin")
 

@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>You're invited to Towncrier Admin</title>
+  <style>
+    html, body { margin: 0; padding: 0; width: 100% !important; background-color: #0F131C; }
+    @media only screen and (max-width: 600px) {
+      .email-card { width: 100% !important; border-radius: 14px !important; }
+      .pad-box { padding: 20px 16px !important; }
+    }
+  </style>
+</head>
+<body style="margin: 0; padding: 0; background-color: #0F131C; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+  <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #0F131C; padding: 24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" class="email-card" style="max-width: 560px; width: 100%; background-color: #161B26; border-radius: 20px; overflow: hidden;">
+          <tr>
+            <td class="pad-box" style="padding: 28px 28px 16px;">
+              <span style="font-family: 'Times New Roman', Georgia, serif; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; color: #FFFFFF;">TOWNCRIER</span>
+              <span style="float: right; padding: 4px 10px; background: rgba(47, 104, 254, 0.15); border: 1px solid rgba(47, 104, 254, 0.3); border-radius: 999px; font-size: 10px; font-weight: 700; color: #9DB4F0; letter-spacing: 0.06em;">ADMIN INVITE</span>
+            </td>
+          </tr>
+          <tr>
+            <td class="pad-box" style="padding: 0 28px 16px;">
+              <h1 style="margin: 0; font-size: 26px; line-height: 1.25; font-weight: 800; color: #FFFFFF; letter-spacing: -0.03em;">Welcome to the Towncrier<br>Curator Console</h1>
+            </td>
+          </tr>
+          <tr>
+            <td class="pad-box" style="padding: 0 28px 24px; font-size: 15px; line-height: 1.65; color: #C8C7D0;">
+              <p style="margin-top: 0; color: #9DB4F0; font-size: 14px; font-weight: 600;">Hey {{ recipient_name }},</p>
+              <p style="color: #E2E1E8;">{% if invite_url %}You've been invited as{% else %}You've been made{% endif %} <strong>{{ role_label }}</strong> on the Towncrier platform. You will be able to manage subscribers, review story requests, oversee donations, send email dispatches, and publish stories.</p>
+            </td>
+          </tr>
+          <tr>
+            <td class="pad-box" style="padding: 0 28px 24px;">
+              <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: rgba(47, 104, 254, 0.08); border: 1px solid rgba(47, 104, 254, 0.2); border-radius: 16px;">
+                <tr>
+                  <td style="padding: 20px 24px; font-size: 14px; line-height: 1.7; color: #E2E1E8;">
+                    <p style="margin: 0 0 8px; font-size: 11px; font-weight: 700; color: #9DB4F0; text-transform: uppercase; letter-spacing: 0.08em;">How to get in</p>
+                    {% if invite_url %}1. Open the link below.<br>
+                    2. Choose a password. Your email, {{ recipient_email }}, is already confirmed.<br>
+                    3. You land in the admin console.{% else %}You already have a Towncrier account with {{ recipient_email }}. Sign in with it and you land in the admin console.{% endif %}
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td class="pad-box" style="padding: 0 28px 16px;">
+              <a href="{% if invite_url %}{{ invite_url }}{% else %}{{ login_url }}{% endif %}" style="background-color: #2F68FE; color: #FFFFFF; font-size: 14px; font-weight: 700; text-decoration: none; padding: 13px 28px; border-radius: 999px; display: inline-block;">{% if invite_url %}Set your password{% else %}Open the admin console{% endif %} &rarr;</a>
+            </td>
+          </tr>
+          <tr>
+            <td class="pad-box" style="padding: 0 28px 32px; font-size: 12px; line-height: 1.6; color: #8A8894;">
+              {% if invite_url %}This link works once and expires in {{ valid_days }} days. If the button does not work, paste this into your browser:<br>
+              <span style="color: #9DB4F0; word-break: break-all;">{{ invite_url }}</span><br><br>
+              Did not expect this? Ignore this email and nothing happens.{% else %}If the button does not work, paste this into your browser:<br>
+              <span style="color: #9DB4F0; word-break: break-all;">{{ login_url }}</span>{% endif %}
+            </td>
+          </tr>
+          <tr>
+            <td class="pad-box" style="padding: 24px 28px; background-color: #0B0E14; border-top: 1px solid rgba(255,255,255,0.06); font-size: 12px; color: #8A8894; text-align: center;">
+              Towncrier &middot; Stories that echo across generations.
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

@@ -1,30 +1,101 @@
+import secrets
+from datetime import timedelta
+
 from django.db import IntegrityError, connection, transaction
 from django.db.models import F
 from django.utils import timezone
 
 from apps.accounts import selectors
-from apps.accounts.exceptions import AdminAlreadyExistsError, InsufficientTokensError, TokenBalanceForbiddenError
-from apps.accounts.models import Admin, Referral, UserProfile
+from apps.accounts.exceptions import (
+    AdminAlreadyExistsError,
+    InsufficientTokensError,
+    InviteAccountExistsError,
+    InviteExpiredError,
+    InviteUsedError,
+    TokenBalanceForbiddenError,
+)
+from apps.accounts.models import Admin, AdminInvite, Referral, UserProfile, hash_invite_token
 from apps.messaging import services as messaging
 from integrations import neon_auth
 
 REFERRAL_REWARD_TOKENS = 1
+INVITE_VALID_DAYS = 7
 
 
 def create_admin(*, email: str, name: str, role: str) -> Admin:
     try:
         with transaction.atomic():
-            return Admin.objects.create(email=email.strip().lower(), name=name.strip() or "Admin", role=role)
+            admin = Admin.objects.create(email=email.strip().lower(), name=name.strip() or "Admin", role=role)
     except IntegrityError as exc:
         raise AdminAlreadyExistsError from exc
+    _notify_new_admin(admin)
+    return admin
+
+
+def resend_admin_invite(*, admin_id) -> Admin:
+    admin = selectors.get_admin(admin_id=admin_id)
+    if AdminInvite.objects.filter(admin=admin, accepted_at__isnull=False).exists():
+        raise InviteUsedError
+    _notify_new_admin(admin)
+    return admin
+
+
+def accept_admin_invite(*, token: str, password: str) -> str:
+    """Sign the invited person up as a verified Neon Auth user. The link proves the mailbox, so no code is sent."""
+    with transaction.atomic():
+        invite = selectors.get_invite_by_token(token=token, for_update=True)
+        ensure_invite_usable(invite)
+        admin = invite.admin
+        # An existing account is never marked verified: whoever registered that email first could take it over.
+        if not neon_auth.sign_up(email=admin.email, password=password, name=admin.name):
+            raise InviteAccountExistsError
+        _mark_email_verified(admin.email)
+        invite.accepted_at = timezone.now()
+        invite.save(update_fields=["accepted_at"])
+    return admin.email
+
+
+def ensure_invite_usable(invite: AdminInvite) -> None:
+    if invite.status == "accepted":
+        raise InviteUsedError
+    if invite.status == "expired":
+        raise InviteExpiredError
+
+
+def _notify_new_admin(admin: Admin) -> None:
+    """Someone with a verified account only needs to be told; anyone else gets a link to make one."""
+    if selectors.has_verified_account(email=admin.email):
+        AdminInvite.objects.filter(admin=admin).delete()
+        messaging.send_admin_access_email(email=admin.email, name=admin.name, role=admin.role)
+    else:
+        _issue_and_send_invite(admin)
+
+
+def _issue_and_send_invite(admin: Admin) -> None:
+    token = secrets.token_urlsafe(32)
+    AdminInvite.objects.update_or_create(
+        admin=admin,
+        defaults={
+            "token_hash": hash_invite_token(token),
+            "expires_at": timezone.now() + timedelta(days=INVITE_VALID_DAYS),
+            "accepted_at": None,
+        },
+    )
+    messaging.send_admin_invite_email(
+        email=admin.email, name=admin.name, role=admin.role, token=token, valid_days=INVITE_VALID_DAYS
+    )
+
+
+def _mark_email_verified(email: str) -> None:
+    # Neon Auth lives in the same database; an account made from a trusted link must not wait for a verification email.
+    with connection.cursor() as cursor:
+        cursor.execute('UPDATE neon_auth."user" SET "emailVerified" = true WHERE lower(email) = %s', [email])
 
 
 def seed_super_admin(*, email: str, password: str, name: str) -> Admin:
     email = email.strip().lower()
     neon_auth.sign_up(email=email, password=password, name=name)
-    # Neon Auth lives in the same database; the seeded admin must not wait for a verification email.
-    with connection.cursor() as cursor:
-        cursor.execute('UPDATE neon_auth."user" SET "emailVerified" = true WHERE lower(email) = %s', [email])
+    _mark_email_verified(email)
     admin, _ = Admin.objects.update_or_create(email=email, defaults={"name": name, "role": Admin.Role.SUPER_ADMIN})
     return admin
 

@@ -1,12 +1,18 @@
 from django.contrib import admin
 
-from .models import Admin, Referral, UserProfile
+from .models import Admin, AdminInvite, Referral, UserProfile
 
 
 @admin.register(Admin)
 class AdminAdmin(admin.ModelAdmin):
     list_display = ("email", "name", "role", "created_at")
     search_fields = ("email", "name")
+
+
+@admin.register(AdminInvite)
+class AdminInviteAdmin(admin.ModelAdmin):
+    list_display = ("admin", "expires_at", "accepted_at")
+    exclude = ("token_hash",)
 
 
 @admin.register(UserProfile)

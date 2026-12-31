@@ -5,7 +5,7 @@ import pytest
 from apps.accounts.models import Admin, Referral, UserProfile
 from conftest import ADMIN_EMAIL, READER_ID
 
-ADMIN_FIELDS = {"id", "email", "name", "role", "created_at"}
+ADMIN_FIELDS = {"id", "email", "name", "role", "created_at", "invite_status"}
 
 
 def test_me_returns_the_signed_in_user(db, authenticated_client):
@@ -64,7 +64,7 @@ def test_create_admin_needs_a_super_admin(admin_client):
     assert response.status_code == 403
 
 
-def test_create_admin_takes_no_password(super_admin_client):
+def test_create_admin_takes_no_password(super_admin_client, sent_emails):
     response = super_admin_client.post(
         "/api/admins/", {"email": "New@x.co", "name": "New", "role": "admin"}, format="json"
     )
