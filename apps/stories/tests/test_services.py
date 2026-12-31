@@ -395,6 +395,7 @@ def research(monkeypatch):
                 }
             ]
         },
+        "europeana": {},
         "unsplash": [],
         "searches": [],
     }
@@ -410,7 +411,13 @@ def research(monkeypatch):
         return world["openverse"].get(query, [])
 
     monkeypatch.setattr(services.wikipedia, "search_commons_images", search_commons)
+
+    def search_europeana(*, query, rows):
+        world["searches"].append(("europeana", query))
+        return world["europeana"].get(query, [])
+
     monkeypatch.setattr(services.openverse, "search_images", search_openverse)
+    monkeypatch.setattr(services.europeana, "search_images", search_europeana)
     monkeypatch.setattr(services.unsplash, "search_photos", lambda *, query, per_page: world["unsplash"])
     return world
 
@@ -501,6 +508,7 @@ def test_a_finished_job_saves_a_draft_story_from_real_material(reader_profile, r
     assert generation.step == services.STEP_LAYING_OUT
     story = generation.story
     assert story.is_published is False
+    assert story.is_coming_soon is False
     assert story.prompt == "Festac"
     assert story.title == "FESTAC 77"
     meta = story.content["story"]
@@ -603,10 +611,56 @@ def test_a_failed_photo_source_does_not_fail_the_story(reader_profile, research,
         raise IntegrationError(upstream_status=504)
 
     monkeypatch.setattr(services.openverse, "search_images", broken)
+    monkeypatch.setattr(services.europeana, "search_images", broken)
     queue, _ = gemini_calls
     queue.extend([json.dumps(ANALYSIS), json.dumps(WRITTEN)])
 
     assert run(queued_job()).status == StoryGeneration.Status.SUCCEEDED
+
+
+def test_europeana_photos_are_credited_and_unusable_files_skipped(reader_profile, research, gemini_calls):
+    def item(**fields):
+        return {
+            "title": ["Bronze head"],
+            "rights": ["http://creativecommons.org/licenses/by/4.0/"],
+            "edmIsShownBy": ["https://iiif.example.org/image/head.jpg/full/512,/0/default.jpg"],
+            "dataProvider": ["Wellcome Collection"],
+            "guid": "https://www.europeana.eu/item/92/head?utm_source=api",
+            **fields,
+        }
+
+    research["commons"] = {}
+    research["openverse"] = {}
+    research["europeana"] = {
+        "FESTAC 77": [
+            item(dcCreator=["Ola Bello"]),
+            item(title=["Scan"], edmIsShownBy=["https://example.org/scan.tif"]),
+            item(title=["No licence"], rights=[]),
+            item(
+                title=["Mask"],
+                rights=["http://creativecommons.org/publicdomain/zero/1.0/"],
+                edmIsShownBy=["https://example.org/media/mask"],
+                dataProvider=[],
+            ),
+        ]
+    }
+    queue, _ = gemini_calls
+    queue.extend([json.dumps(ANALYSIS), json.dumps(WRITTEN)])
+
+    photos = run(queued_job()).story.content["story"]["aiStoryData"]["photos"]
+
+    europeana_photos = [photo for photo in photos if photo["credit"]["source"].startswith("Europeana")]
+    assert [photo["caption"] for photo in europeana_photos] == ["Bronze head", "Mask"]
+    assert europeana_photos[0]["credit"] == {
+        "creator": "Ola Bello",
+        "license": "CC BY 4.0",
+        "licenseUrl": "http://creativecommons.org/licenses/by/4.0/",
+        "source": "Europeana (Wellcome Collection)",
+        "sourceUrl": "https://www.europeana.eu/item/92/head",
+    }
+    assert europeana_photos[1]["credit"]["license"] == "CC0 1.0"
+    assert europeana_photos[1]["credit"]["creator"] == "Unknown"
+    assert europeana_photos[1]["credit"]["source"] == "Europeana"
 
 
 def test_a_rejected_topic_gives_the_token_back_and_says_why(reader_profile, research, gemini_calls, sent_emails):
@@ -674,6 +728,18 @@ def test_recent_jobs_are_not_stuck(reader_profile):
     queued_job()
 
     assert services.fail_stale_story_generations() == 0
+
+
+def test_rewriting_a_coming_soon_story_keeps_it_coming_soon(editor, research, gemini_calls):
+    UserStory.objects.create(
+        author_id=ADMIN_ID, title="Old", prompt="Old", slug="amina", is_coming_soon=True, content={"story": {}}
+    )
+    queue, _ = gemini_calls
+    queue.extend([json.dumps(ANALYSIS), json.dumps(WRITTEN)])
+
+    story = run(queued_job(user=EDITOR, target_slug="amina")).story
+
+    assert (story.is_published, story.is_coming_soon) == (False, True)
 
 
 def test_an_editorial_job_rewrites_the_chosen_story_without_emailing(editor, research, gemini_calls, sent_emails):

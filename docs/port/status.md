@@ -90,6 +90,8 @@ Removed instead of ported, because nothing called them: `deleteStoryRequestFromD
 | Live inbox | Supabase realtime | 15 s polling | no realtime service |
 | Money columns | `numeric` without precision | `numeric(14,2)`, serialized as numbers | Django `DecimalField` requires precision |
 | Error responses | ad hoc | one envelope; the frontend reads `error.message` | [../architecture/errors.md](../architecture/errors.md) |
+| Unpublished editorial stories | every visitor could read all of them, full text included | Draft (admins only), Coming soon (visitors get the card fields only), Published; `is_coming_soon` on `user_stories` | a draft's text and a requester's email were public |
+| Admin invite | the browser emailed a link to the login page; the invitee made an ordinary account (name, password, 6-digit code) | the server emails a one-time link to a page where only a password is chosen; the account is created already verified | the link proves the mailbox; fewer steps; the secret never passes through the browser |
 | URLs and JSON keys | camelCase params, `action` flags | one resource per operation, snake_case | [../architecture/backend-structure.md](../architecture/backend-structure.md) |
 | Site origin in previews and sitemap | request `Host` header | `SITE_URL` setting | behind a proxy the host would be the API's own |
 | Gemini API key | URL query | `x-goog-api-key` header | URLs are logged |
@@ -131,7 +133,7 @@ See section 5 of `../towncrier-frontend/docs/audit-2026-11.md`.
 - Payments are created and confirmed on the server (C5). `POST /api/payments/checkout/` records a `Payment` with the price the server expects (token packs, minimums come from `GET /api/payments/prices/`); the browser opens Paystack with that reference. Only a Paystack-confirmed payment delivers anything, through one idempotent `fulfil_payment`, reached by the signed webhook (`POST /api/payments/paystack/webhook/`) or `POST /api/payments/<reference>/verify/`. Wrong amount or currency delivers nothing. No queue: the webhook works inline and relies on Paystack's retries.
 - The browser can no longer write donations or story requests (`POST /api/donations/` and `POST /api/story-requests/` are gone).
 - Token balances belong to the server (C7, H1, M5): only an admin can `PATCH` a balance, profile sync ignores it, and spending is one atomic `UPDATE`. Writing a story charges one token, after the story passes validation (H17, H18); a reader without a token gets 402 `insufficient_tokens`.
-- Story unlocks are server rows (H5): `POST /api/stories/<slug>/unlock/` spends one token, once; `GET /api/stories/unlocks/` lists them. Authors, editorial stories and admins are free.
+- Story unlocks are server rows (H5): `POST /api/stories/<slug>/unlock/` spends one token, once; `GET /api/stories/unlocks/` lists them. Authors, editorial stories and admins are free. The server enforces it (2026-12-31): anyone else gets a published community story as a teaser (card fields, no chapters, script or prompt), and lists send the teaser even after unlocking. The old frontend downloaded the full text and hid it in the browser.
 - A refused Paystack refund is a 502 and changes nothing (H13); a full refund marks the `Payment` refunded.
 - Monthly donations are real Paystack subscriptions (H16): any amount, one plan per amount made on first use (`DonationPlan`), webhook events move a `DonationSubscription` through legal states only, a failed charge starts a 4-day grace period ended by a Cloud Task (`POST /api/tasks/expire-subscription-grace/`, Google-signed token), and donors cancel with the signed link in their email (`POST /api/donations/subscriptions/cancel/`). Admin cancel works from a payment or renewal reference.
 - Every fixed value on a model is a `TextChoices` with a database check constraint.
@@ -140,7 +142,7 @@ See section 5 of `../towncrier-frontend/docs/audit-2026-11.md`.
 
 - A story is one server job (`StoryGeneration`): `POST /api/stories/generations/` takes the token at once and answers 202; `GET /api/stories/generations/` and `GET /api/stories/generations/<id>/` show its status and step (1 checking topic, 2 researching, 3 writing, 4 finding photos, 5 laying out). One job at a time per reader (409 `story_generation_in_progress`, enforced by the database). A rejected topic or a failed job gives the token back and emails the reader why, with suggestions for a rejected topic. Editorial jobs (admin regenerate, draft from a request) are admin-only and send no email.
 - Cloud Tasks runs each job (`POST /api/tasks/run-story-generation/`); without it, `manage.py run_story_generations` runs queued jobs. Both end jobs stuck for 10 minutes and refund them.
-- Research comes from Wikipedia; photos are real and credited only: Wikimedia Commons, Openverse (commercial licences), Wikipedia lead images that are Commons files, and Unsplash for a "today" photo. Nothing is drawn or made up; a section without real material is left out. Each photo keeps its creator, licence and source.
+- Research comes from Wikipedia; photos are real and credited only: Wikimedia Commons, Openverse (commercial licences), Europeana (open licences, credited to the museum or archive), Wikipedia lead images that are Commons files, and Unsplash for a "today" photo. Nothing is drawn or made up; a section without real material is left out. Each photo keeps its creator, licence and source.
 - The server saves the section order (`templatePlan.sequence`); the browser picks each section's look.
 - Gemini gets 45 s per model and 120 s in all, with 8192 output tokens (M11, M12); an answer cut off at the limit counts as a failure. The old `topic-analysis`, `synthesis` and `images` endpoints are gone.
 
@@ -150,13 +152,14 @@ Full list with evidence: `../towncrier-frontend/docs/audit-2026-11.md`. Those st
 
 - Inbound cleaning deletes the words "null" and "undefined".
 - Reply attachments are downloaded from Brevo but not stored; the inbox keeps only the text.
-- Gemini model order is unchanged; on 2026-11-28 the first two models hung, so topic analysis often exceeds the frontend's 25 s limit.
 
 ## Not verified
 
+A record from the port; some items have been checked since. What is still open is ticked in `../towncrier-frontend/docs/` (`pre-launch.md`, `launch.md`, `post-launch.md`).
+
 Phase 1 was clicked through in the browser with a temporary sign-in bypass (removed afterwards); see section 5 of the audit for the list. Still not verified:
 
-- An admin invite sent for real (needs a dashboard click).
+- An admin invite accepted for real: the email arrives, the link opens the password page, and the new admin reaches the dashboard.
 - A real broadcast and a story newsletter through the queue, and Gmail's one-click unsubscribe (needs `API_URL` reachable from the internet, so a tunnel or the deploy).
 - Google sign-in (needs a real Google account in the browser).
 - Neon Auth's password-reset code (the sign-up verification code was checked on Staging).
@@ -165,5 +168,4 @@ Phase 1 was clicked through in the browser with a temporary sign-in bypass (remo
   - **Failed monthly charge and grace period.** `invoice.payment_failed`, the 4-day grace timer, `POST /api/tasks/expire-subscription-grace/` with a real Google-signed token, and the Cloud Task itself (Cloud Tasks is only in tests, with fakes). Paystack test mode cannot easily fail a renewal on demand; the realistic check is on Staging with a Cloud Tasks queue and a shortened grace period.
   - **Real monthly renewals.** Only the first subscription charge was seen; a later `charge.success` for the same subscription (renewal receipts, `Payment` rows with a `subscription`) has not run against Paystack.
   - **Admin billing screen.** Refund, cancel-subscription and the 502 message when Paystack refuses a refund were tested through the API and unit tests only, not clicked in `AdminDashboard`.
-  - **Studio failure handling.** When topic analysis or synthesis fails upstream (Gemini and Groq both failed in one run), the Studio saved a free fallback draft instead of showing the error. No token is charged, but the reader is not told. Belongs to Phase 4 (moving the pipeline server-side).
   - **Live Paystack key.** Nothing was run with `pk_live`/`sk_live`; the first real payment and refund are a launch step in `launch.md`.

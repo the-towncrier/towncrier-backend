@@ -68,7 +68,7 @@ TEMPLATES = [
 DATABASES = {"default": env.db("DATABASE_URL")}
 # Optional local Postgres for pytest only; much faster than a remote Neon branch.
 TEST_DATABASE_URL = env("TEST_DATABASE_URL", default="")
-DATABASES["default"]["CONN_MAX_AGE"] = env.int("DB_CONN_MAX_AGE", default=0)
+DATABASES["default"]["CONN_MAX_AGE"] = env.int("DB_CONN_MAX_AGE", default=60)
 # Neon's pooler runs PgBouncer in transaction mode, which does not support server-side cursors.
 DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
 
@@ -92,6 +92,7 @@ GROQ_API_KEY = env("GROQ_API_KEY", default="")
 UNSPLASH_ACCESS_KEY = env("UNSPLASH_ACCESS_KEY", default="")
 OPENVERSE_CLIENT_ID = env("OPENVERSE_CLIENT_ID", default="")
 OPENVERSE_CLIENT_SECRET = env("OPENVERSE_CLIENT_SECRET", default="")
+EUROPEANA_API_KEY = env("EUROPEANA_API_KEY", default="")
 PAYSTACK_TEST_SECRET_KEY = env("PAYSTACK_TEST_SECRET_KEY", default="")
 PAYSTACK_LIVE_SECRET_KEY = env("PAYSTACK_LIVE_SECRET_KEY", default="")
 CLOUD_TASKS_PROJECT = env("CLOUD_TASKS_PROJECT", default="")
@@ -142,6 +143,7 @@ REST_FRAMEWORK = {
         "checkout": "30/hour",
         "payment_verify": "60/hour",
         "subscription_cancel": "20/hour",
+        "admin_invite": "30/hour",
     },
     "EXCEPTION_HANDLER": "apps.core.exceptions.exception_handler",
     "UNAUTHENTICATED_USER": None,

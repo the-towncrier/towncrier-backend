@@ -1,3 +1,5 @@
+import hashlib
+
 from django.db import models
 from django.utils import timezone
 
@@ -23,6 +25,29 @@ class Admin(BaseModel):
 
     def __str__(self):
         return self.email
+
+
+def hash_invite_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+class AdminInvite(BaseModel):
+    admin = models.OneToOneField(Admin, on_delete=models.CASCADE, related_name="invite")
+    token_hash = models.TextField(unique=True)
+    expires_at = models.DateTimeField()
+    accepted_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "admin_invites"
+
+    @property
+    def status(self) -> str:
+        if self.accepted_at:
+            return "accepted"
+        return "expired" if self.expires_at <= timezone.now() else "pending"
+
+    def __str__(self):
+        return f"{self.admin.email} ({self.status})"
 
 
 class UserProfile(BaseModel):

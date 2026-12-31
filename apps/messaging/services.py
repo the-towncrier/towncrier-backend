@@ -440,6 +440,44 @@ def send_welcome_email(*, email: str, name: str | None) -> OutboxEmail:
     )
 
 
+def send_admin_access_email(*, email: str, name: str | None, role: str) -> OutboxEmail:
+    return _send_template_email(
+        to=email,
+        subject="You now have access to the Towncrier Admin Console",
+        template="admin_invite",
+        template_id="admin-access",
+        template_name="Admin: Access Granted",
+        category="dispatch",
+        admin_name="Automated · Admin Access",
+        context={
+            "recipient_name": _first_name(name, email),
+            "recipient_email": email,
+            "role_label": _admin_role_label(role),
+            "login_url": f"{settings.SITE_URL}/admin/login",
+        },
+    )
+
+
+def send_admin_invite_email(*, email: str, name: str | None, role: str, token: str, valid_days: int) -> OutboxEmail:
+    return _send_template_email(
+        to=email,
+        subject="You've been invited to the Towncrier Admin Console",
+        template="admin_invite",
+        template_id="admin-invite",
+        template_name="Admin: Console Invite",
+        category="dispatch",
+        admin_name="Automated · Admin Invite",
+        body_preview="Admin console invite. The one-time link is not kept in this log.",
+        context={
+            "recipient_name": _first_name(name, email),
+            "recipient_email": email,
+            "role_label": _admin_role_label(role),
+            "invite_url": f"{settings.SITE_URL}/admin/invite/{token}",
+            "valid_days": valid_days,
+        },
+    )
+
+
 def send_referral_reward_email(
     *, email: str, name: str | None, referral_code: str, tokens_awarded: int, total_tokens: int
 ) -> OutboxEmail:
@@ -595,6 +633,7 @@ def _send_template_email(
     admin_name: str,
     context: dict,
     sender: str | None = None,
+    body_preview: str | None = None,
 ) -> OutboxEmail:
     html = render_to_string(
         f"messaging/emails/{template}.html",
@@ -607,8 +646,13 @@ def _send_template_email(
         template_id=template_id,
         template_name=template_name,
         category=category,
+        body_preview=body_preview,
     )
     return _deliver(outbox=outbox, html=html, sender=sender)
+
+
+def _admin_role_label(role: str) -> str:
+    return "Super admin" if role == "super_admin" else "Admin"
 
 
 def _first_name(name: str | None, email: str) -> str:

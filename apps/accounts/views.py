@@ -1,13 +1,17 @@
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.accounts import selectors, services
 from apps.accounts.permissions import IsAdmin, IsProfileOwner, IsProfileOwnerOrAdmin, IsSuperAdmin
 from apps.accounts.serializers import (
     AdminCreateInputSerializer,
+    AdminInviteAcceptInputSerializer,
+    AdminInviteAcceptOutputSerializer,
+    AdminInviteOutputSerializer,
     AdminOutputSerializer,
     AdminRoleInputSerializer,
     MeOutputSerializer,
@@ -43,6 +47,42 @@ class AdminListView(APIView):
         serializer.is_valid(raise_exception=True)
         admin = services.create_admin(**serializer.validated_data)
         return Response(AdminOutputSerializer(admin).data, status=status.HTTP_201_CREATED)
+
+
+class AdminInviteSendView(APIView):
+    permission_classes = (IsSuperAdmin,)
+
+    @extend_schema(request=None, responses=AdminOutputSerializer)
+    def post(self, request, pk):
+        return Response(AdminOutputSerializer(services.resend_admin_invite(admin_id=pk)).data)
+
+
+class AdminInviteDetailView(APIView):
+    permission_classes = (AllowAny,)
+    throttle_classes = (ScopedRateThrottle,)
+    throttle_scope = "admin_invite"
+
+    @extend_schema(responses=AdminInviteOutputSerializer)
+    def get(self, request, token):
+        invite = selectors.get_invite_by_token(token=token)
+        services.ensure_invite_usable(invite)
+        admin = invite.admin
+        return Response(
+            AdminInviteOutputSerializer({"email": admin.email, "name": admin.name, "role": admin.role}).data
+        )
+
+
+class AdminInviteAcceptView(APIView):
+    permission_classes = (AllowAny,)
+    throttle_classes = (ScopedRateThrottle,)
+    throttle_scope = "admin_invite"
+
+    @extend_schema(request=AdminInviteAcceptInputSerializer, responses=AdminInviteAcceptOutputSerializer)
+    def post(self, request, token):
+        serializer = AdminInviteAcceptInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        email = services.accept_admin_invite(token=token, **serializer.validated_data)
+        return Response(AdminInviteAcceptOutputSerializer({"email": email}).data)
 
 
 class AdminDetailView(APIView):

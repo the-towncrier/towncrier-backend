@@ -168,7 +168,38 @@ EXPEDITION_PATTERN = (
 PHOTO_MIME_TYPES = ("image/jpeg", "image/png", "image/webp")
 PHOTO_FILE_TYPES = ("jpg", "jpeg", "png", "webp")
 OPENVERSE_LICENSE_NAMES = {"cc0": "CC0 1.0", "pdm": "Public Domain Mark"}
+EUROPEANA_LICENSE_NAMES = {
+    "http://creativecommons.org/publicdomain/zero/1.0/": "CC0 1.0",
+    "http://creativecommons.org/publicdomain/mark/1.0/": "Public Domain Mark",
+}
 UNSPLASH_LICENSE = "Unsplash License"
 UNSPLASH_LICENSE_URL = "https://unsplash.com/license"
 COMMONS_FILE_URL = "https://commons.wikimedia.org/wiki/File:"
 WIKIMEDIA_COMMONS_PATH = "/wikipedia/commons/"
+
+# What the public sees of a story announced as coming soon: a card and a "still digging" page, never the text.
+COMING_SOON_TEASER_FIELDS = (
+    "slug",
+    "title",
+    "hook",
+    "summary",
+    "period",
+    "year",
+    "categories",
+    "region",
+    "image",
+    "imageAlt",
+    "status",
+    "readMinutes",
+    "formats",
+    "theme",
+    "soundscape",
+    "chapters",
+    "isEditorial",
+    "isUserStory",
+    "authorName",
+    "authorAvatar",
+)
+
+# The "status" the frontend reads inside a story. In-research is what its coming-soon page is called.
+STORY_STATUS_LABELS = {"draft": "draft", "coming-soon": "in-research", "published": "published"}

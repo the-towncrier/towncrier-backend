@@ -12,6 +12,14 @@ def default_slug(title: str, story_id: uuid.UUID) -> str:
     return f"{base}-{str(story_id)[:8]}"
 
 
+def is_editorial(content) -> bool:
+    return (
+        isinstance(content, dict)
+        and isinstance(content.get("story"), dict)
+        and bool(content["story"].get("isEditorial"))
+    )
+
+
 class UserStory(BaseModel):
     author_id = models.UUIDField()
     author_name = models.TextField(default="Anonymous")
@@ -21,6 +29,7 @@ class UserStory(BaseModel):
     content = models.JSONField(default=list)
     cover_image = models.TextField(null=True, blank=True)
     is_published = models.BooleanField(default=False)
+    is_coming_soon = models.BooleanField(default=False)
     is_archived = models.BooleanField(default=False)
     slug = models.TextField(unique=True, null=True, blank=True)
     views = models.IntegerField(default=0)

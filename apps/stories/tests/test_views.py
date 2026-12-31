@@ -145,14 +145,76 @@ def test_admin_edits_keep_the_original_author(admin_client):
     assert UserStory.objects.get().author_id == story.author_id
 
 
-def test_public_story_list_shows_published_and_editorial_rows_only(db, api_client):
+def test_public_story_list_shows_published_and_coming_soon_rows_only(db, api_client):
     make_story("published", is_published=True)
     make_story("draft")
     make_story("editorial-draft", content={"story": {"isEditorial": True}})
+    make_story("coming-soon", is_coming_soon=True, content={"story": {"isEditorial": True}})
 
     slugs = {row["slug"] for row in api_client.get("/api/user-stories/").json()}
 
-    assert slugs == {"published", "editorial-draft"}
+    assert slugs == {"published", "coming-soon"}
+
+
+def test_an_editorial_draft_is_not_found_for_visitors_and_readers(api_client, authenticated_client):
+    make_story("editorial-draft", content={"story": {"isEditorial": True}})
+
+    assert api_client.get("/api/user-stories/editorial-draft/").status_code == 404
+    assert authenticated_client.get("/api/user-stories/editorial-draft/").status_code == 404
+
+
+COMING_SOON_CONTENT = {
+    "story": {
+        "isEditorial": True,
+        "title": "Queen Amina",
+        "hook": "A queen who built walls",
+        "summary": "Warrior queen of Zazzau.",
+        "period": "1500s",
+        "image": "/amina.jpg",
+        "chapters": ["Rise", "Walls"],
+        "aiStoryData": {"body": "the whole secret text"},
+        "templatePlan": {"sequence": []},
+        "requestId": "r1",
+        "requesterEmail": "reader@example.com",
+        "requesterName": "reader",
+    },
+    "script": {"private": True},
+}
+
+
+def test_visitors_get_only_the_teaser_of_a_coming_soon_story(db, api_client):
+    make_story("amina", is_coming_soon=True, content=COMING_SOON_CONTENT)
+
+    listed = api_client.get("/api/user-stories/").json()[0]
+    detail = api_client.get("/api/user-stories/amina/").json()
+
+    for row in (listed, detail):
+        assert row["content"] == {
+            "story": {
+                "isEditorial": True,
+                "title": "Queen Amina",
+                "hook": "A queen who built walls",
+                "summary": "Warrior queen of Zazzau.",
+                "period": "1500s",
+                "image": "/amina.jpg",
+                "chapters": ["Rise", "Walls"],
+            }
+        }
+        assert row["prompt"] == ""
+
+
+def test_admins_and_published_editorial_rows_keep_their_full_content(db, admin_client, api_client):
+    make_story("amina", is_coming_soon=True, content=COMING_SOON_CONTENT)
+    make_story("live", is_published=True, content=COMING_SOON_CONTENT)
+
+    assert admin_client.get("/api/user-stories/amina/").json()["content"] == COMING_SOON_CONTENT
+    assert api_client.get("/api/user-stories/live/").json()["content"] == COMING_SOON_CONTENT
+
+
+def test_an_author_keeps_the_full_content_of_their_own_unpublished_story(authenticated_client):
+    make_story("mine", author_id=READER_ID, content=COMING_SOON_CONTENT)
+
+    assert authenticated_client.get("/api/user-stories/mine/").json()["content"] == COMING_SOON_CONTENT
 
 
 def test_authors_also_see_their_own_drafts(authenticated_client):
@@ -194,13 +256,50 @@ def test_set_user_story_status_updates_flag_and_content(authenticated_client):
     assert response.json()["content"]["story"]["status"] == "published"
 
 
-def test_unpublishing_marks_the_story_in_research(admin_client):
+def test_unpublishing_sends_the_story_back_to_draft(admin_client):
     make_story("z", is_published=True, content={"story": {}})
 
     response = admin_client.patch("/api/user-stories/z/", {"status": "draft"}, format="json")
 
     assert response.json()["is_published"] is False
+    assert response.json()["is_coming_soon"] is False
+    assert response.json()["content"]["story"]["status"] == "draft"
+
+
+def test_an_admin_announces_a_draft_as_coming_soon(admin_client):
+    make_story("z", content={"story": {"isEditorial": True}})
+
+    response = admin_client.patch("/api/user-stories/z/", {"status": "coming-soon"}, format="json")
+
+    assert response.json()["is_coming_soon"] is True
+    assert response.json()["is_published"] is False
     assert response.json()["content"]["story"]["status"] == "in-research"
+
+
+def test_publishing_and_drafting_clear_coming_soon(admin_client):
+    make_story("a", is_coming_soon=True, content={"story": {}})
+    make_story("b", is_coming_soon=True, content={"story": {}})
+
+    published = admin_client.patch("/api/user-stories/a/", {"status": "published"}, format="json").json()
+    drafted = admin_client.patch("/api/user-stories/b/", {"status": "draft"}, format="json").json()
+
+    assert (published["is_published"], published["is_coming_soon"]) == (True, False)
+    assert (drafted["is_published"], drafted["is_coming_soon"]) == (False, False)
+
+
+def test_only_admins_can_announce_a_story(authenticated_client):
+    make_story("z", author_id=READER_ID, content={"story": {}})
+
+    response = authenticated_client.patch("/api/user-stories/z/", {"status": "coming-soon"}, format="json")
+
+    assert response.status_code == 403
+    assert UserStory.objects.get().is_coming_soon is False
+
+
+def test_an_admin_saves_an_editorial_story_as_coming_soon(admin_client):
+    response = admin_client.put("/api/user-stories/zuma-rock/", editorial_payload(is_coming_soon=True), format="json")
+
+    assert response.json()["is_coming_soon"] is True
 
 
 NEWSLETTER = {"subject": "Drum roll", "html": "<p>Hi {{recipient_name}}</p>", "template_id": "major-story-launch"}
@@ -332,6 +431,58 @@ def test_a_story_that_is_not_published_cannot_be_unlocked(authenticated_client):
 def test_unlocking_needs_sign_in(api_client):
     assert api_client.post(UNLOCK_URL).status_code == 401
     assert api_client.get("/api/stories/unlocks/").status_code == 401
+
+
+COMMUNITY_CONTENT = {
+    "story": {"title": "Zuma", "hook": "A rock", "chapters": ["Rise"], "aiStoryData": {"body": "the paid text"}},
+    "script": {"lines": ["the paid narration"]},
+}
+TEASER_CONTENT = {"story": {"title": "Zuma", "hook": "A rock"}}
+
+
+def story_rows(client):
+    return client.get("/api/user-stories/").json()[0], client.get("/api/user-stories/zuma-rock/").json()
+
+
+@pytest.mark.usefixtures("reader")
+def test_a_locked_community_story_is_only_a_teaser(api_client, authenticated_client):
+    community_story(content=COMMUNITY_CONTENT)
+
+    for client in (api_client, authenticated_client):
+        for row in story_rows(client):
+            assert (row["content"], row["prompt"]) == (TEASER_CONTENT, "")
+
+
+@pytest.mark.usefixtures("reader")
+def test_unlocking_opens_the_story_but_lists_stay_teasers(authenticated_client):
+    community_story(content=COMMUNITY_CONTENT)
+
+    authenticated_client.post(UNLOCK_URL)
+    listed, detail = story_rows(authenticated_client)
+
+    assert (detail["content"], detail["prompt"]) == (COMMUNITY_CONTENT, "Zuma")
+    assert listed["content"] == TEASER_CONTENT
+
+
+@pytest.mark.usefixtures("reader")
+def test_authors_read_their_community_story_without_unlocking(authenticated_client):
+    community_story(author_id=READER_ID, content=COMMUNITY_CONTENT)
+
+    for row in story_rows(authenticated_client):
+        assert row["content"] == COMMUNITY_CONTENT
+
+
+def test_admins_read_a_community_story_without_unlocking(admin_client):
+    community_story(content=COMMUNITY_CONTENT)
+
+    for row in story_rows(admin_client):
+        assert row["content"] == COMMUNITY_CONTENT
+
+
+def test_a_locked_story_without_story_data_sends_no_content(db, api_client):
+    community_story(content={"script": {"lines": ["the paid narration"]}})
+
+    assert api_client.get("/api/user-stories/zuma-rock/").json()["content"] == {}
 
 
 GENERATIONS_URL = "/api/stories/generations/"

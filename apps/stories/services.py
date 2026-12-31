@@ -8,6 +8,7 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from pathlib import PurePosixPath
 from urllib.parse import quote, unquote, urlparse
 
 from django.conf import settings
@@ -26,9 +27,9 @@ from apps.stories.exceptions import (
     StoryGenerationInProgressError,
     TopicRejectedError,
 )
-from apps.stories.models import StoryGeneration, StoryUnlock, UserStory
+from apps.stories.models import StoryGeneration, StoryUnlock, UserStory, is_editorial
 from apps.stories.serializers import GeneratedStorySerializer
-from integrations import cloud_tasks, gemini, groq, openverse, unsplash, wikipedia
+from integrations import cloud_tasks, europeana, gemini, groq, openverse, unsplash, wikipedia
 from integrations.exceptions import IntegrationError, IntegrationNotConfiguredError
 
 logger = logging.getLogger(__name__)
@@ -82,12 +83,12 @@ WIKIPEDIA_STOP_WORDS = {"story", "about", "history", "nigeria", "african", "the"
 def save_user_story(
     *, slug: str, user_id: str, user_email: str | None, user_name: str | None, is_admin: bool, **fields
 ) -> UserStory:
-    if _is_editorial(fields.get("content")) and not is_admin:
+    if is_editorial(fields.get("content")) and not is_admin:
         raise StoryForbiddenError("Only admins can save editorial stories.")
     story = selectors.get_story_by_slug(slug=slug)
     if story is None:
         story = UserStory.objects.create(slug=slug, author_id=user_id, **fields)
-        if user_email and not _is_editorial(story.content):
+        if user_email and not is_editorial(story.content):
             _send_story_ready_email(story=story, email=user_email, name=user_name)
         return story
     _ensure_can_change(story=story, user_id=user_id, is_admin=is_admin)
@@ -104,18 +105,19 @@ def set_user_story_status(
     """A newsletter goes to every active subscriber once per story, however often the story is published."""
     story = selectors.get_user_story(slug=slug, for_update=True)
     _ensure_can_change(story=story, user_id=user_id, is_admin=is_admin)
-    if newsletter and not is_admin:
-        raise StoryForbiddenError("Only admins can send a newsletter.")
+    if (newsletter or status == "coming-soon") and not is_admin:
+        raise StoryForbiddenError("Only admins can send a newsletter or announce a story.")
     is_published = status == "published"
     story.is_published = is_published
+    story.is_coming_soon = status == "coming-soon"
     if story.content is not None:
         content = dict(story.content) if isinstance(story.content, dict) else {}
         if isinstance(content.get("story"), dict):
-            content["story"] = {**content["story"], "status": "published" if is_published else "in-research"}
+            content["story"] = {**content["story"], "status": constants.STORY_STATUS_LABELS[status]}
         else:
             content.pop("story", None)
         story.content = content
-    update_fields = ["is_published", "content"]
+    update_fields = ["is_published", "is_coming_soon", "content"]
     if newsletter and is_published and story.newsletter_sent_at is None:
         messaging.queue_broadcast(
             **newsletter, audience=messaging.SUBSCRIBERS_AUDIENCE, category="newsletter", admin_name="Story publish"
@@ -135,14 +137,6 @@ def delete_user_story(*, slug: str, user_id: str, is_admin: bool) -> None:
 def _ensure_can_change(*, story: UserStory, user_id: str, is_admin: bool) -> None:
     if not is_admin and str(story.author_id) != user_id:
         raise StoryForbiddenError
-
-
-def _is_editorial(content) -> bool:
-    return (
-        isinstance(content, dict)
-        and isinstance(content.get("story"), dict)
-        and bool(content["story"].get("isEditorial"))
-    )
 
 
 def _send_story_ready_email(*, story: UserStory, email: str, name: str | None) -> None:
@@ -193,7 +187,7 @@ def unlock_story(*, user, slug: str) -> int | None:
     if accounts_selectors.is_admin(user=user):
         return None
     profile = accounts_selectors.find_user_profile(user_id=user.id)
-    if str(story.author_id) != str(user.id) and not _is_editorial(story.content):
+    if str(story.author_id) != str(user.id) and not is_editorial(story.content):
         if profile is None:
             raise InsufficientTokensError
         with transaction.atomic():
@@ -555,10 +549,16 @@ def _collect_photos(*, title: str, analysis: dict, written: dict, wiki: dict | N
     with ThreadPoolExecutor(max_workers=IMAGE_SEARCH_WORKERS) as pool:
         commons = [pool.submit(_safely, _commons_photos, query) for query in queries]
         openverse_results = [pool.submit(_safely, _openverse_photos, query) for query in queries]
+        europeana_results = [pool.submit(_safely, _europeana_photos, query) for query in queries]
         portraits = {name: pool.submit(_safely, _portrait, name) for name in names if name}
         modern = pool.submit(_safely, _unsplash_photos, place) if written.get("hasContrast") else None
 
-    per_query = [first.result() + second.result() for first, second in zip(commons, openverse_results, strict=True)]
+    per_query = [
+        commons_found.result() + openverse_found.result() + europeana_found.result()
+        for commons_found, openverse_found, europeana_found in zip(
+            commons, openverse_results, europeana_results, strict=True
+        )
+    ]
     lead = _commons_photo_from_page(page=wiki)
     photos = _unique_photos([*([lead] if lead else []), *_interleave(per_query)])[:MAX_STORY_PHOTOS]
     found_portraits = {name: future.result()[0] for name, future in portraits.items() if future.result()}
@@ -625,6 +625,41 @@ def _openverse_license(result: dict) -> str:
     if code in constants.OPENVERSE_LICENSE_NAMES:
         return constants.OPENVERSE_LICENSE_NAMES[code]
     return f"CC {code.upper()} {result.get('license_version') or ''}".strip()
+
+
+def _europeana_photos(query: str) -> list[dict]:
+    photos = []
+    for item in europeana.search_images(query=query, rows=PHOTO_RESULTS_PER_QUERY):
+        src, rights = _first(item.get("edmIsShownBy")), _first(item.get("rights"))
+        provider = _first(item.get("dataProvider"))
+        # Museum links often have no extension (image servers); skip only files known not to be web images.
+        extension = PurePosixPath(urlparse(src).path).suffix.lower().lstrip(".")
+        if not src or not rights or extension not in ("", *constants.PHOTO_FILE_TYPES):
+            continue
+        creator = _first(item.get("dcCreator"))
+        photos.append(
+            _photo(
+                src=src,
+                caption=_first(item.get("title")),
+                creator="" if creator.startswith("http") else creator,
+                license_name=_europeana_license(rights),
+                license_url=rights,
+                source=f"Europeana ({provider})" if provider else "Europeana",
+                source_url=_text(item.get("guid")).split("?")[0],
+            )
+        )
+    return photos
+
+
+def _europeana_license(rights_url: str) -> str:
+    if rights_url in constants.EUROPEANA_LICENSE_NAMES:
+        return constants.EUROPEANA_LICENSE_NAMES[rights_url]
+    match = re.search(r"creativecommons\.org/licenses/([a-z-]+)/([\d.]+)", rights_url)
+    return f"CC {match[1].upper()} {match[2]}" if match else "See source"
+
+
+def _first(values) -> str:
+    return _text(values[0]) if isinstance(values, list) and values else ""
 
 
 def _unsplash_photos(query: str) -> list[dict]:
@@ -814,7 +849,7 @@ def _build_story_content(*, generation, slug, analysis, written, wiki, photos, p
         "region": generation.region,
         "image": ai_story["image"],
         "imageAlt": ai_story["imageAlt"],
-        "status": "in-research",
+        "status": constants.STORY_STATUS_LABELS["draft"],
         "readMinutes": read_minutes,
         "formats": [*(["Photos"] if photos else []), "Soundscape", "Interactive story"],
         "theme": constants.STORY_THEME,

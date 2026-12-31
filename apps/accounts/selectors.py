@@ -1,11 +1,31 @@
+from django.db import connection
 from django.db.models import QuerySet
 from django.shortcuts import get_object_or_404
 
-from apps.accounts.models import Admin, Referral, UserProfile
+from apps.accounts.exceptions import InviteNotFoundError
+from apps.accounts.models import Admin, AdminInvite, Referral, UserProfile, hash_invite_token
 
 
 def list_admins() -> QuerySet[Admin]:
-    return Admin.objects.order_by("created_at")
+    return Admin.objects.select_related("invite").order_by("created_at")
+
+
+def has_verified_account(*, email: str) -> bool:
+    with connection.cursor() as cursor:
+        cursor.execute(
+            'SELECT 1 FROM neon_auth."user" WHERE lower(email) = %s AND "emailVerified" = true LIMIT 1', [email.lower()]
+        )
+        return cursor.fetchone() is not None
+
+
+def get_invite_by_token(*, token: str, for_update: bool = False) -> AdminInvite:
+    invites = AdminInvite.objects.select_related("admin")
+    invite = (
+        (invites.select_for_update() if for_update else invites).filter(token_hash=hash_invite_token(token)).first()
+    )
+    if invite is None:
+        raise InviteNotFoundError
+    return invite
 
 
 def get_admin(*, admin_id) -> Admin:
