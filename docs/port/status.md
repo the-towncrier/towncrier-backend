@@ -90,6 +90,8 @@ Removed instead of ported, because nothing called them: `deleteStoryRequestFromD
 | Live inbox | Supabase realtime | 15 s polling | no realtime service |
 | Money columns | `numeric` without precision | `numeric(14,2)`, serialized as numbers | Django `DecimalField` requires precision |
 | Error responses | ad hoc | one envelope; the frontend reads `error.message` | [../architecture/errors.md](../architecture/errors.md) |
+| Unpublished editorial stories | every visitor could read all of them, full text included | Draft (admins only), Coming soon (visitors get the card fields only), Published; `is_coming_soon` on `user_stories` | a draft's text and a requester's email were public |
+| Admin invite | the browser emailed a link to the login page; the invitee made an ordinary account (name, password, 6-digit code) | the server emails a one-time link to a page where only a password is chosen; the account is created already verified | the link proves the mailbox; fewer steps; the secret never passes through the browser |
 | URLs and JSON keys | camelCase params, `action` flags | one resource per operation, snake_case | [../architecture/backend-structure.md](../architecture/backend-structure.md) |
 | Site origin in previews and sitemap | request `Host` header | `SITE_URL` setting | behind a proxy the host would be the API's own |
 | Gemini API key | URL query | `x-goog-api-key` header | URLs are logged |
@@ -155,7 +157,7 @@ Full list with evidence: `../towncrier-frontend/docs/audit-2026-11.md`. Those st
 
 Phase 1 was clicked through in the browser with a temporary sign-in bypass (removed afterwards); see section 5 of the audit for the list. Still not verified:
 
-- An admin invite sent for real (needs a dashboard click).
+- An admin invite accepted for real: the email arrives, the link opens the password page, and the new admin reaches the dashboard.
 - A real broadcast and a story newsletter through the queue, and Gmail's one-click unsubscribe (needs `API_URL` reachable from the internet, so a tunnel or the deploy).
 - Google sign-in (needs a real Google account in the browser).
 - Neon Auth's password-reset code (the sign-up verification code was checked on Staging).
