@@ -53,6 +53,10 @@ def integration_settings(settings):
     settings.OPENVERSE_CLIENT_ID = ""
     settings.OPENVERSE_CLIENT_SECRET = ""
     settings.EUROPEANA_API_KEY = "test-europeana-key"
+    settings.STORAGE_ENDPOINT_URL = "https://storage.test"
+    settings.STORAGE_BUCKET = "media"
+    settings.STORAGE_ACCESS_KEY_ID = "test-storage-key"
+    settings.STORAGE_SECRET_ACCESS_KEY = "test-storage-secret"
     settings.EMAIL_BACKEND = "anymail.backends.test.EmailBackend"
     settings.ANYMAIL = {"BREVO_API_KEY": "test-brevo-key", "WEBHOOK_SECRET": "hook:secret"}
     settings.BREVO_SENDER_NAME = "The Towncrier"

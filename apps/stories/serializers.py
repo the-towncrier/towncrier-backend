@@ -214,3 +214,20 @@ class StoryGenerationOutputSerializer(serializers.Serializer):
 
 class StoryGenerationTaskInputSerializer(serializers.Serializer):
     generation_id = serializers.UUIDField()
+
+
+class MediaUploadInputSerializer(serializers.Serializer):
+    content_type = serializers.ChoiceField(choices=list(constants.MEDIA_UPLOAD_TYPES))
+    size = serializers.IntegerField(min_value=1)
+
+    def validate(self, attrs):
+        limit = constants.MEDIA_UPLOAD_TYPES[attrs["content_type"]][2]
+        if attrs["size"] > limit:
+            raise serializers.ValidationError({"size": f"The file must be {limit // constants.MB} MB or smaller."})
+        return attrs
+
+
+class MediaUploadOutputSerializer(serializers.Serializer):
+    upload_url = serializers.URLField()
+    headers = serializers.DictField(child=serializers.CharField())
+    path = serializers.CharField()

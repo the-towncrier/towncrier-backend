@@ -12,6 +12,8 @@ from apps.core.authentication import CloudTasksAuthentication
 from apps.core.permissions import IsCloudTask
 from apps.stories import selectors, services
 from apps.stories.serializers import (
+    MediaUploadInputSerializer,
+    MediaUploadOutputSerializer,
     SocialPreviewInputSerializer,
     StoryGenerationInputSerializer,
     StoryGenerationOutputSerializer,
@@ -132,6 +134,15 @@ class RunStoryGenerationTaskView(APIView):
         serializer.is_valid(raise_exception=True)
         services.run_story_generation(**serializer.validated_data)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class MediaUploadView(APIView):
+    @extend_schema(request=MediaUploadInputSerializer, responses={201: MediaUploadOutputSerializer})
+    def post(self, request):
+        serializer = MediaUploadInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        upload = services.create_media_upload(**serializer.validated_data)
+        return Response(MediaUploadOutputSerializer(upload).data, status=status.HTTP_201_CREATED)
 
 
 class SocialPreviewView(View):

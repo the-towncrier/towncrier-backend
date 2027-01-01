@@ -26,6 +26,9 @@ Read in `config/settings.py` via django-environ. Locally they come from `.env` (
 | `BREVO_SENDER_EMAIL` | no | `info@thetowncrier.fyi` | The one mailbox every email is sent from. Must be a real mailbox on the authenticated domain. |
 | `PAYSTACK_TEST_SECRET_KEY` | no | empty | Paystack key used when `ENVIRONMENT` is not `production` (local, Staging). When the key in use is empty, billing actions are recorded only. Secret. |
 | `PAYSTACK_LIVE_SECRET_KEY` | in production | empty | Paystack key used when `ENVIRONMENT=production`. Secret. |
+| `STORAGE_ENDPOINT_URL` | for media uploads | empty | S3 endpoint of the Neon branch whose bucket takes uploads. |
+| `STORAGE_BUCKET` | no | `media` | Public-read bucket for story media, with a CORS rule that lets browsers `PUT`. |
+| `STORAGE_ACCESS_KEY_ID` / `STORAGE_SECRET_ACCESS_KEY` | for media uploads | empty | Neon storage credential with `storage:write`, per branch. When any storage value is empty, uploads fail with `integration_not_configured`. Secret. |
 | `CLOUD_TASKS_PROJECT` / `CLOUD_TASKS_QUEUE` | for background tasks | empty | Google Cloud project and Cloud Tasks queue that run delayed jobs (the subscription grace-period expiry). When either, or the service account, is empty, tasks are logged and not queued. |
 | `CLOUD_TASKS_LOCATION` | no | `europe-west3` | Region of the queue. |
 | `CLOUD_TASKS_SERVICE_ACCOUNT` | for background tasks | empty | Email of the service account Cloud Tasks signs its calls with. The task endpoints accept only a Google token for this account with `API_URL` as audience; with it empty they refuse every request. |
