@@ -212,10 +212,6 @@ class StoryGenerationOutputSerializer(serializers.Serializer):
     finished_at = serializers.DateTimeField(allow_null=True)
 
 
-class StoryGenerationTaskInputSerializer(serializers.Serializer):
-    generation_id = serializers.UUIDField()
-
-
 class MediaUploadInputSerializer(serializers.Serializer):
     content_type = serializers.ChoiceField(choices=list(constants.MEDIA_UPLOAD_TYPES))
     size = serializers.IntegerField(min_value=1)

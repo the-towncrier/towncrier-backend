@@ -9,10 +9,11 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY . .
 ENV PATH="/app/.venv/bin:$PATH"
 
-# collectstatic needs a SECRET_KEY at build time only; the real one comes from the runtime env.
-RUN DJANGO_SECRET_KEY=build-only python manage.py collectstatic --noinput
+# collectstatic loads the settings, which require these; the real ones come from the runtime env.
+RUN DJANGO_SECRET_KEY=build-only DATABASE_URL=postgres://build NEON_AUTH_URL=build NEON_AUTH_JWKS_URL=build \
+    python manage.py collectstatic --noinput
 
 RUN useradd --create-home app && chown -R app /app
 USER app
 
-CMD ["gunicorn", "config.wsgi:application", "-c", "gunicorn.conf.py"]
+CMD ["sh", "-c", "python manage.py migrate --noinput && { python manage.py seed_super_admin --if-configured || echo 'Super admin not seeded'; } && exec gunicorn config.wsgi:application -c gunicorn.conf.py"]

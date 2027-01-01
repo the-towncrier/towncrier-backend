@@ -8,8 +8,6 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.accounts import selectors as accounts_selectors
-from apps.core.authentication import CloudTasksAuthentication
-from apps.core.permissions import IsCloudTask
 from apps.stories import selectors, services
 from apps.stories.serializers import (
     MediaUploadInputSerializer,
@@ -17,7 +15,6 @@ from apps.stories.serializers import (
     SocialPreviewInputSerializer,
     StoryGenerationInputSerializer,
     StoryGenerationOutputSerializer,
-    StoryGenerationTaskInputSerializer,
     StoryUnlockListOutputSerializer,
     StoryUnlockOutputSerializer,
     UserStoryInputSerializer,
@@ -122,29 +119,6 @@ class StoryGenerationDetailView(APIView):
             is_admin=accounts_selectors.is_admin(user=request.user),
         )
         return Response(StoryGenerationOutputSerializer(generation).data)
-
-
-class RunStoryGenerationTaskView(APIView):
-    authentication_classes = (CloudTasksAuthentication,)
-    permission_classes = (IsCloudTask,)
-
-    @extend_schema(exclude=True)
-    def post(self, request):
-        serializer = StoryGenerationTaskInputSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        services.run_story_generation(**serializer.validated_data)
-        return Response(status=status.HTTP_204_NO_CONTENT)
-
-
-class SweepStoryGenerationsTaskView(APIView):
-    authentication_classes = (CloudTasksAuthentication,)
-    permission_classes = (IsCloudTask,)
-
-    @extend_schema(exclude=True)
-    def post(self, request):
-        services.fail_stale_story_generations()
-        services.run_queued_story_generations()
-        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class MediaUploadView(APIView):

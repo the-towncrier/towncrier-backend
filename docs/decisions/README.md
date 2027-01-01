@@ -9,8 +9,9 @@ Short records of decisions that shape the codebase and why they were made. Accep
 | [0003](0003-neon-auth-with-bearer-jwt.md) | Neon Auth, verified by Django as Bearer JWTs | Accepted |
 | [0004](0004-faithful-port-first.md) | Port behaviour as-is before improving it | Accepted |
 | [0005](0005-layered-apps.md) | Services, selectors, serializers, thin views | Accepted |
-| [0006](0006-gcp-cloud-run.md) | Backend on Google Cloud Run, frontend stays on Vercel | Accepted |
+| [0006](0006-gcp-cloud-run.md) | Backend on Google Cloud Run, frontend stays on Vercel | Replaced by 0008 |
 | [0007](0007-brevo-through-anymail.md) | Email through Brevo, using django-anymail | Accepted |
+| [0008](0008-render.md) | Backend on Render, background work inside the web process | Accepted |
 
 ## Adding a record
 

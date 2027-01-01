@@ -1,6 +1,6 @@
 # 0006. Backend on Google Cloud Run, frontend stays on Vercel
 
-- Status: Accepted
+- Status: Replaced by [0008](0008-render.md)
 - Date: 2026-11-28
 
 ## Context

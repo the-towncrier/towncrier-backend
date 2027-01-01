@@ -230,3 +230,11 @@ def test_an_owner_can_still_change_their_other_fields(db):
 
     profile.refresh_from_db()
     assert profile.status == "inactive"
+
+
+def test_seeding_on_start_does_nothing_until_the_admin_is_configured(settings):
+    settings.SUPER_ADMIN_EMAIL = ""
+    settings.SUPER_ADMIN_PASSWORD = ""
+    from django.core.management import call_command
+
+    call_command("seed_super_admin", "--if-configured")

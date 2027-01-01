@@ -17,6 +17,7 @@ from django.utils.html import escape
 
 from apps.accounts import selectors as accounts_selectors
 from apps.accounts.models import STARTING_TOKENS
+from apps.core import background
 from apps.messaging import selectors
 from apps.messaging.exceptions import InvalidUnsubscribeLinkError
 from apps.messaging.models import Broadcast, InboxMessage, OutboxEmail
@@ -38,8 +39,8 @@ DEFAULT_INBOUND_RECIPIENT = REPLY_TO
 UNSUBSCRIBE_SALT = "messaging.unsubscribe"
 MAX_SEND_ATTEMPTS = 3
 QUEUE_BATCH_SIZE = 50
-# One scheduled run: Brevo's free daily allowance, and short enough to finish inside the request timeout.
-SCHEDULED_SEND_LIMIT = 300
+# One background run: Brevo's free daily allowance.
+BACKGROUND_SEND_LIMIT = 300
 UNSUBSCRIBED_BEFORE_SENDING = "Unsubscribed before sending"
 SUBSCRIBERS_AUDIENCE = "subscribers"
 OPTIONAL_BLOCK = re.compile(r"<!--tc:if (\w+)-->(.*?)<!--tc:endif \1-->", re.DOTALL)
@@ -163,7 +164,7 @@ def queue_broadcast(
     category: str = "dispatch",
     admin_name: str | None = None,
 ) -> tuple[Broadcast, int]:
-    """Queue one row per reader; `send_queued_emails` delivers them. Opted-out readers are never queued."""
+    """Queue one row per reader and start sending in the background. Opted-out readers are never queued."""
     if audience == SUBSCRIBERS_AUDIENCE:
         emails = subscriber_selectors.list_active_subscriber_emails()
     else:
@@ -194,6 +195,7 @@ def queue_broadcast(
             )
             for email in emails
         )
+        transaction.on_commit(lambda: background.run_in_background(send_queued_emails, limit=BACKGROUND_SEND_LIMIT))
     return broadcast, len(emails)
 
 

@@ -5,10 +5,10 @@
 | Component | Technology | Hosting | Repo / folder |
 |---|---|---|---|
 | Frontend | React 18, Vite, TypeScript, Tailwind | Vercel | `../towncrier-frontend` |
-| Backend API | Django 5.2, Django REST Framework, drf-spectacular | Google Cloud Run (planned) | this repo |
+| Backend API | Django 5.2, Django REST Framework, drf-spectacular | Render, free web service in Frankfurt (planned) | this repo |
 | Database | Postgres 18 on Neon (AWS Frankfurt) | Neon | branches: `production`, `staging` |
 | Authentication | Neon Auth (managed Better Auth) | Neon, per branch | see [authentication.md](authentication.md) |
-| Background work | Email queue: `manage.py send_queued_emails --watch` locally; at launch Cloud Scheduler calls `POST /api/tasks/send-queued-emails/`. Delayed and long jobs (the end of a donation subscription's grace period, AI Studio stories): Cloud Tasks calling `POST /api/tasks/...`; story jobs also run from `manage.py run_story_generations` locally and `POST /api/tasks/sweep-story-generations/` (Cloud Scheduler) at launch | GCP | |
+| Background work | Threads inside the web process: stories and broadcasts start as soon as they are saved, and a sweeper runs every 15 minutes ([decision 0008](../decisions/0008-render.md)) | Render | |
 
 External services used by the product: Gemini and Groq (AI story writing), Unsplash and Wikimedia (images), Brevo (email in and out, through django-anymail), Paystack (payments). They are reached only through `integrations/`, except email, which uses Django's mail API with Anymail ([decision 0007](../decisions/0007-brevo-through-anymail.md)) (see [backend-structure.md](backend-structure.md)).
 
@@ -29,8 +29,8 @@ Browser ──Authorization: Bearer <JWT>──▶ Django API ──▶ Neon Pos
 | Environment | Database branch | Auth | Backend |
 |---|---|---|---|
 | Local | Neon `staging` | Neon Auth on `staging` | `runserver` on :8000 |
-| Staging | Neon `staging` | Neon Auth on `staging` | Cloud Run (planned) |
-| Production | Neon `production` | Neon Auth on `production` | Cloud Run (planned) |
+| Staging | Neon `staging` | Neon Auth on `staging` | Render (planned) |
+| Production | Neon `production` | Neon Auth on `production` | Render (planned) |
 
 Each Neon branch has its own users and auth URLs, so env vars differ per environment; see [../reference/environment.md](../reference/environment.md).
 

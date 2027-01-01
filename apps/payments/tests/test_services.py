@@ -191,75 +191,61 @@ def test_an_older_event_does_not_overwrite_a_newer_one(subscription):
     assert subscription.status == Status.ATTENTION
 
 
-@pytest.fixture
-def queued_tasks(monkeypatch, cloud_tasks):
-    tasks = []
-    monkeypatch.setattr(services.cloud_tasks, "enqueue_http_task", lambda **kwargs: tasks.append(kwargs))
-    return tasks
-
-
-def test_a_failed_payment_starts_the_grace_period_and_queues_its_expiry(
-    subscription, queued_tasks, django_capture_on_commit_callbacks
-):
+def test_a_failed_payment_starts_the_grace_period(subscription):
     failed_at = timezone.now()
 
-    with django_capture_on_commit_callbacks(execute=True):
-        applied = services.start_grace_period(subscription=subscription, occurrence_at=failed_at)
+    applied = services.start_grace_period(subscription=subscription, occurrence_at=failed_at)
 
     subscription.refresh_from_db()
-    grace_ends = failed_at + services.GRACE_PERIOD
     assert applied
     assert subscription.status == Status.ATTENTION
-    assert subscription.grace_period_ends_at == grace_ends
-    assert queued_tasks == [
-        {
-            "path": "/api/tasks/expire-subscription-grace/",
-            "payload": {"subscription_id": str(subscription.id)},
-            "name": f"expire-grace-{subscription.id}-{int(grace_ends.timestamp())}",
-            "schedule_time": grace_ends,
-        }
-    ]
+    assert subscription.grace_period_ends_at == failed_at + services.GRACE_PERIOD
 
 
-def test_a_second_failed_payment_keeps_the_original_grace_deadline(
-    subscription, queued_tasks, django_capture_on_commit_callbacks
-):
+def test_a_second_failed_payment_keeps_the_original_grace_deadline(subscription):
     first = timezone.now()
-    with django_capture_on_commit_callbacks(execute=True):
-        services.start_grace_period(subscription=subscription, occurrence_at=first)
+    services.start_grace_period(subscription=subscription, occurrence_at=first)
 
-    with django_capture_on_commit_callbacks(execute=True):
-        services.start_grace_period(subscription=subscription, occurrence_at=first + timedelta(days=1))
+    services.start_grace_period(subscription=subscription, occurrence_at=first + timedelta(days=1))
 
     subscription.refresh_from_db()
     assert subscription.grace_period_ends_at == first + services.GRACE_PERIOD
-    assert len(queued_tasks) == 1
 
 
-def test_a_refused_failure_queues_nothing(subscription, queued_tasks, django_capture_on_commit_callbacks):
-    subscription.status = Status.CANCELLED
-    subscription.save()
-
-    with django_capture_on_commit_callbacks(execute=True):
-        applied = services.start_grace_period(subscription=subscription, occurrence_at=timezone.now())
-
-    assert not applied
-    assert queued_tasks == []
+def make_overdue():
+    return DonationSubscription.objects.create(
+        email="late@b.co",
+        amount=2000,
+        status=Status.ATTENTION,
+        grace_period_ends_at=timezone.now() - timedelta(minutes=1),
+    )
 
 
-def test_a_queue_failure_does_not_undo_the_grace_period(
-    subscription, cloud_tasks, monkeypatch, django_capture_on_commit_callbacks
-):
-    def refuse(**kwargs):
-        raise IntegrationError("down")
+def test_only_subscriptions_past_their_grace_period_are_expired(db):
+    late = make_overdue()
+    waiting = make_overdue()
+    DonationSubscription.objects.filter(pk=waiting.pk).update(grace_period_ends_at=timezone.now() + timedelta(days=1))
 
-    monkeypatch.setattr(services.cloud_tasks, "enqueue_http_task", refuse)
+    assert services.expire_overdue_subscriptions() == 1
 
-    with django_capture_on_commit_callbacks(execute=True):
-        services.start_grace_period(subscription=subscription, occurrence_at=timezone.now())
+    late.refresh_from_db()
+    waiting.refresh_from_db()
+    assert late.status == Status.CANCELLED
+    assert waiting.status == Status.ATTENTION
 
-    subscription.refresh_from_db()
-    assert subscription.status == Status.ATTENTION
+
+def test_a_paystack_failure_does_not_stop_the_other_expiries(db, monkeypatch):
+    first = make_overdue()
+    make_overdue()
+
+    def expire(*, subscription_id):
+        if subscription_id == first.id:
+            raise IntegrationError("down")
+        return True
+
+    monkeypatch.setattr(services, "expire_subscription_grace", expire)
+
+    assert services.expire_overdue_subscriptions() == 1
 
 
 @pytest.fixture
@@ -337,18 +323,6 @@ def test_without_paystack_the_subscription_is_still_cancelled(overdue, monkeypat
 
     overdue.refresh_from_db()
     assert overdue.status == Status.CANCELLED
-
-
-def test_without_cloud_tasks_the_grace_period_still_starts(
-    subscription, monkeypatch, django_capture_on_commit_callbacks
-):
-    monkeypatch.setattr(services.cloud_tasks, "enqueue_http_task", lambda **kwargs: pytest.fail("called"))
-
-    with django_capture_on_commit_callbacks(execute=True):
-        services.start_grace_period(subscription=subscription, occurrence_at=timezone.now())
-
-    subscription.refresh_from_db()
-    assert subscription.status == Status.ATTENTION
 
 
 @pytest.fixture

@@ -3,7 +3,6 @@ import uuid
 
 import pytest
 
-from apps.messaging import services
 from apps.messaging.models import InboxMessage, OutboxEmail
 from apps.subscribers.models import NewsletterSubscriber
 
@@ -296,23 +295,3 @@ def test_delete_one_and_all_outbox_emails(admin_client):
 def test_email_and_mailboxes_are_admin_only(api_client, authenticated_client, method, path):
     assert getattr(api_client, method)(path, {}, format="json").status_code == 401
     assert getattr(authenticated_client, method)(path, {}, format="json").status_code == 403
-
-
-SEND_QUEUED_URL = "/api/tasks/send-queued-emails/"
-
-
-@pytest.mark.django_db
-def test_the_scheduler_sends_more_than_one_batch_of_queued_emails(task_client, mailoutbox):
-    count = services.QUEUE_BATCH_SIZE + 1
-    services.queue_broadcast(subject="News", html="<p>Hi</p>", recipients=[f"r{i}@b.co" for i in range(count)])
-
-    response = task_client.post(SEND_QUEUED_URL)
-
-    assert response.status_code == 204
-    assert len(mailoutbox) == count
-
-
-def test_only_the_scheduler_can_send_queued_emails(authenticated_client, cloud_tasks):
-    response = authenticated_client.post(SEND_QUEUED_URL)
-
-    assert response.status_code in (401, 403)

@@ -5,7 +5,6 @@ import pytest
 from apps.accounts.models import UserProfile
 from apps.messaging.models import OutboxEmail
 from apps.payments.models import StoryRequest
-from apps.stories import services
 from apps.stories.models import StoryGeneration, UserStory
 from apps.subscribers.models import NewsletterSubscriber
 from conftest import ADMIN_ID, READER_ID
@@ -486,7 +485,6 @@ def test_a_locked_story_without_story_data_sends_no_content(db, api_client):
 
 
 GENERATIONS_URL = "/api/stories/generations/"
-RUN_TASK_URL = "/api/tasks/run-story-generation/"
 
 
 def generation_for(author_id, **fields):
@@ -596,23 +594,6 @@ def test_starting_stories_is_limited_to_ten_an_hour(authenticated_client):
     assert statuses[-1] == 429
 
 
-def test_cloud_tasks_runs_a_story_job(task_client, monkeypatch):
-    runs = []
-    monkeypatch.setattr(services, "run_story_generation", lambda **kwargs: runs.append(kwargs))
-    generation_id = uuid.uuid4()
-
-    response = task_client.post(RUN_TASK_URL, {"generation_id": str(generation_id)}, format="json")
-
-    assert response.status_code == 204
-    assert runs == [{"generation_id": generation_id}]
-
-
-def test_only_cloud_tasks_can_run_a_story_job(authenticated_client, cloud_tasks):
-    response = authenticated_client.post(RUN_TASK_URL, {"generation_id": str(uuid.uuid4())}, format="json")
-
-    assert response.status_code in (401, 403)
-
-
 @pytest.mark.usefixtures("reader")
 def test_a_reader_keeps_an_unlocked_story_after_it_is_withdrawn(authenticated_client, api_client):
     story = community_story(content=COMMUNITY_CONTENT)
@@ -630,23 +611,3 @@ def test_an_archived_story_is_hidden_from_readers(api_client, db):
 
     assert api_client.get("/api/user-stories/gone/").status_code == 404
     assert api_client.get("/api/user-stories/").json() == []
-
-
-SWEEP_URL = "/api/tasks/sweep-story-generations/"
-
-
-def test_the_scheduler_ends_stuck_story_jobs_and_runs_missed_ones(task_client, monkeypatch):
-    calls = []
-    monkeypatch.setattr(services, "fail_stale_story_generations", lambda: calls.append("fail_stale"))
-    monkeypatch.setattr(services, "run_queued_story_generations", lambda: calls.append("run_queued"))
-
-    response = task_client.post(SWEEP_URL)
-
-    assert response.status_code == 204
-    assert calls == ["fail_stale", "run_queued"]
-
-
-def test_only_the_scheduler_can_sweep_story_jobs(authenticated_client, cloud_tasks):
-    response = authenticated_client.post(SWEEP_URL)
-
-    assert response.status_code in (401, 403)

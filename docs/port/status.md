@@ -14,7 +14,7 @@ Moving server-side work out of `../towncrier-frontend` into this backend, under 
 | 6 | Port the Vercel functions | Done |
 | 7 | Port data access (`src/lib/data.ts`, formerly `supabase.ts`) | Done |
 | 8 | Frontend sign-in on Neon Auth (`src/lib/neonAuth.ts`); Supabase removed from the frontend | Done |
-| 9 | Deploy: Cloud Run + Vercel env, repoint external callers | Not started |
+| 9 | Deploy: Render + Vercel env, repoint external callers | Not started |
 
 The frontend no longer has any Supabase code, package, env var or SQL file, and no `api/` functions.
 
@@ -119,7 +119,7 @@ See section 5 of `../towncrier-frontend/docs/audit-2026-11.md`.
 
 ## Fixed in the mailing pass, part 2 (2026-12-03)
 
-- Broadcasts are queued on the server (H11): `POST /api/broadcasts/` writes a `Broadcast` and one `queued` outbox row per reader; `manage.py send_queued_emails` sends them one message per reader (C14), retries a failure up to 3 times, and skips anyone who unsubscribed meanwhile. "All subscribers" means active newsletter subscribers only (C13); picked readers who opted out are left out.
+- Broadcasts are queued on the server (H11): `POST /api/broadcasts/` writes a `Broadcast` and one `queued` outbox row per reader; a background thread sends them one message per reader (C14), retries a failure up to 3 times, and skips anyone who unsubscribed meanwhile. "All subscribers" means active newsletter subscribers only (C13); picked readers who opted out are left out.
 - `POST /api/emails/` sends one message per recipient and logs each in the outbox itself; the browser no longer writes outbox rows (`POST /api/outbox/` is gone).
 - Merge tags `{{recipient_name}}`, `{{recipient_email}}` and `{{unsubscribe_url}}` are filled per reader on the server, escaped.
 - Unsubscribe links are signed (`django.core.signing`), newsletters carry `List-Unsubscribe` and `List-Unsubscribe-Post` (one-click, RFC 8058), and subscribing again or the resubscribe link reactivates an unsubscribed reader (H10).
@@ -135,13 +135,13 @@ See section 5 of `../towncrier-frontend/docs/audit-2026-11.md`.
 - Token balances belong to the server (C7, H1, M5): only an admin can `PATCH` a balance, profile sync ignores it, and spending is one atomic `UPDATE`. Writing a story charges one token, after the story passes validation (H17, H18); a reader without a token gets 402 `insufficient_tokens`.
 - Story unlocks are server rows (H5): `POST /api/stories/<slug>/unlock/` spends one token, once; `GET /api/stories/unlocks/` lists them. Authors, editorial stories and admins are free. The server enforces it (2026-12-31): anyone else gets a published community story as a teaser (card fields, no chapters, script or prompt), and lists send the teaser even after unlocking. A reader who paid keeps the story after it is unpublished or archived (2026-12-31); archived stories are hidden from everyone else but the author and admins. The old frontend downloaded the full text and hid it in the browser.
 - A refused Paystack refund is a 502 and changes nothing (H13); a full refund marks the `Payment` refunded.
-- Monthly donations are real Paystack subscriptions (H16): any amount, one plan per amount made on first use (`DonationPlan`), webhook events move a `DonationSubscription` through legal states only, a failed charge starts a 4-day grace period ended by a Cloud Task (`POST /api/tasks/expire-subscription-grace/`, Google-signed token), and donors cancel with the signed link in their email (`POST /api/donations/subscriptions/cancel/`). Admin cancel works from a payment or renewal reference.
+- Monthly donations are real Paystack subscriptions (H16): any amount, one plan per amount made on first use (`DonationPlan`), webhook events move a `DonationSubscription` through legal states only, a failed charge starts a 4-day grace period ended by the 15-minute sweeper, and donors cancel with the signed link in their email (`POST /api/donations/subscriptions/cancel/`). Admin cancel works from a payment or renewal reference.
 - Every fixed value on a model is a `TextChoices` with a database check constraint.
 
 ## Fixed in Phase 4, AI Studio (2026-12-10)
 
 - A story is one server job (`StoryGeneration`): `POST /api/stories/generations/` takes the token at once and answers 202; `GET /api/stories/generations/` and `GET /api/stories/generations/<id>/` show its status and step (1 checking topic, 2 researching, 3 writing, 4 finding photos, 5 laying out). One job at a time per reader (409 `story_generation_in_progress`, enforced by the database). A rejected topic or a failed job gives the token back and emails the reader why, with suggestions for a rejected topic. Editorial jobs (admin regenerate, draft from a request) are admin-only and send no email.
-- Cloud Tasks runs each job (`POST /api/tasks/run-story-generation/`); without it, `manage.py run_story_generations` runs queued jobs. Both end jobs stuck for 10 minutes and refund them.
+- Each job runs on a thread in the web process; the sweeper runs any left queued, and ends jobs stuck for 10 minutes and refunds them.
 - Research comes from Wikipedia; photos are real and credited only: Wikimedia Commons, Openverse (commercial licences), Europeana (open licences, credited to the museum or archive), Wikipedia lead images that are Commons files, and Unsplash for a "today" photo. Nothing is drawn or made up; a section without real material is left out. Each photo keeps its creator, licence and source.
 - The server saves the section order (`templatePlan.sequence`); the browser picks each section's look.
 - Gemini gets 45 s per model and 120 s in all, with 8192 output tokens (M11, M12); an answer cut off at the limit counts as a failure. The old `topic-analysis`, `synthesis` and `images` endpoints are gone.
@@ -165,7 +165,7 @@ Phase 1 was clicked through in the browser with a temporary sign-in bypass (remo
 - Neon Auth's password-reset code (the sign-up verification code was checked on Staging).
 - Phase 3 was clicked through on 2026-12-07 in the browser against Paystack test mode through a Cloudflare tunnel: one-time and monthly gifts, the cancel link, story requests (paid and declined), token packs, a paid unlock, a Studio charge, the out-of-tokens modal, webhook replay and a forged signature. Still not verified, for further work:
   - **Paystack-delivered webhooks.** The dashboard webhook URL was never set, so every event was a signed payload I sent myself (`charge.success` came through `verify`, `subscription.create` and `subscription.not_renew` were posted by hand). Real delivery, event ordering and Paystack's retries are untested. To check: set the test-mode webhook to a tunnel, pay, and watch `PaystackEvent` rows reach `processed`.
-  - **Failed monthly charge and grace period.** `invoice.payment_failed`, the 4-day grace timer, `POST /api/tasks/expire-subscription-grace/` with a real Google-signed token, and the Cloud Task itself (Cloud Tasks is only in tests, with fakes). Paystack test mode cannot easily fail a renewal on demand; the realistic check is on Staging with a Cloud Tasks queue and a shortened grace period.
+  - **Failed monthly charge and grace period.** `invoice.payment_failed`, the 4-day grace period and the sweeper that ends it. Paystack test mode cannot easily fail a renewal on demand; the realistic check is on Staging with a shortened grace period.
   - **Real monthly renewals.** Only the first subscription charge was seen; a later `charge.success` for the same subscription (renewal receipts, `Payment` rows with a `subscription`) has not run against Paystack.
   - **Admin billing screen.** Refund, cancel-subscription and the 502 message when Paystack refuses a refund were tested through the API and unit tests only, not clicked in `AdminDashboard`.
   - **Live Paystack key.** Nothing was run with `pk_live`/`sk_live`; the first real payment and refund are a launch step in `launch.md`.

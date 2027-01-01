@@ -7,7 +7,7 @@ Every app is laid out the same way and every layer has one job. If you are unsur
 ```
 config/            settings, root URLs, WSGI/ASGI
 apps/
-  core/            cross-cutting pieces: BaseModel, authentication, exceptions, schema extensions, health
+  core/            cross-cutting pieces: BaseModel, authentication, exceptions, schema extensions, health, background threads and the sweeper
   accounts/        user profiles, admins, referrals, /api/me
   subscribers/     newsletter subscribers
   payments/        story requests, donations, refunds
@@ -62,6 +62,8 @@ apps/<domain>/
 | **exceptions** | Domain errors subclass `apps.core.exceptions.ApplicationError` with `status_code`, `default_code`, `default_message` | Return responses |
 
 Dependency direction: `views → services/selectors → models, integrations`. Nothing points back up.
+
+Slow work never runs in a request. Save a row, then start it with `transaction.on_commit` and `background.run_in_background`, and make sure `apps/core/sweeper.py` can pick it up again after a restart.
 
 ## View shape
 
