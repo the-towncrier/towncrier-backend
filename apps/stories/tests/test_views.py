@@ -630,3 +630,23 @@ def test_an_archived_story_is_hidden_from_readers(api_client, db):
 
     assert api_client.get("/api/user-stories/gone/").status_code == 404
     assert api_client.get("/api/user-stories/").json() == []
+
+
+SWEEP_URL = "/api/tasks/sweep-story-generations/"
+
+
+def test_the_scheduler_ends_stuck_story_jobs_and_runs_missed_ones(task_client, monkeypatch):
+    calls = []
+    monkeypatch.setattr(services, "fail_stale_story_generations", lambda: calls.append("fail_stale"))
+    monkeypatch.setattr(services, "run_queued_story_generations", lambda: calls.append("run_queued"))
+
+    response = task_client.post(SWEEP_URL)
+
+    assert response.status_code == 204
+    assert calls == ["fail_stale", "run_queued"]
+
+
+def test_only_the_scheduler_can_sweep_story_jobs(authenticated_client, cloud_tasks):
+    response = authenticated_client.post(SWEEP_URL)
+
+    assert response.status_code in (401, 403)

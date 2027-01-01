@@ -38,6 +38,8 @@ DEFAULT_INBOUND_RECIPIENT = REPLY_TO
 UNSUBSCRIBE_SALT = "messaging.unsubscribe"
 MAX_SEND_ATTEMPTS = 3
 QUEUE_BATCH_SIZE = 50
+# One scheduled run: Brevo's free daily allowance, and short enough to finish inside the request timeout.
+SCHEDULED_SEND_LIMIT = 300
 UNSUBSCRIBED_BEFORE_SENDING = "Unsubscribed before sending"
 SUBSCRIBERS_AUDIENCE = "subscribers"
 OPTIONAL_BLOCK = re.compile(r"<!--tc:if (\w+)-->(.*?)<!--tc:endif \1-->", re.DOTALL)
