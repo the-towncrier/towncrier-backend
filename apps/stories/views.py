@@ -136,6 +136,17 @@ class RunStoryGenerationTaskView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+class SweepStoryGenerationsTaskView(APIView):
+    authentication_classes = (CloudTasksAuthentication,)
+    permission_classes = (IsCloudTask,)
+
+    @extend_schema(exclude=True)
+    def post(self, request):
+        services.fail_stale_story_generations()
+        services.run_queued_story_generations()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
 class MediaUploadView(APIView):
     @extend_schema(request=MediaUploadInputSerializer, responses={201: MediaUploadOutputSerializer})
     def post(self, request):

@@ -97,7 +97,7 @@ class NeonJWTAuthentication(authentication.BaseAuthentication):
 
 
 class CloudTasksAuthentication(authentication.BaseAuthentication):
-    """Accepts only the Google-signed token Cloud Tasks attaches, issued for the configured service account."""
+    """Accepts only a Google-signed token (Cloud Tasks, Cloud Scheduler) for the configured service account."""
 
     keyword = "Bearer"
 

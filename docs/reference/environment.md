@@ -1,9 +1,10 @@
 # Environment variables
 
-Read in `config/settings.py` via django-environ. Locally they come from `.env` (template: `.env.example`); on Cloud Run from the service configuration and Secret Manager.
+Read in `config/settings.py` via django-environ. Locally they come from `.env` (template: `.env.example`); on Cloud Run from one Secret Manager secret in the same `KEY=value` format, mounted as a file and named by `ENV_FILE`.
 
 | Variable | Required | Default | Purpose |
 |---|---|---|---|
+| `ENV_FILE` | no | `.env` in the project root | Path of the file the other variables are read from. Set on the service itself, not inside the file. Variables already in the environment win over the file. |
 | `DJANGO_SECRET_KEY` | yes | | Django signing key. Secret. |
 | `DJANGO_DEBUG` | no | `false` | Debug mode. Never `true` outside local. |
 | `DJANGO_ALLOWED_HOSTS` | no | `localhost,127.0.0.1` | Comma-separated hostnames. |
@@ -31,7 +32,7 @@ Read in `config/settings.py` via django-environ. Locally they come from `.env` (
 | `STORAGE_ACCESS_KEY_ID` / `STORAGE_SECRET_ACCESS_KEY` | for media uploads | empty | Neon storage credential with `storage:write`, per branch. When any storage value is empty, uploads fail with `integration_not_configured`. Secret. |
 | `CLOUD_TASKS_PROJECT` / `CLOUD_TASKS_QUEUE` | for background tasks | empty | Google Cloud project and Cloud Tasks queue that run delayed jobs (the subscription grace-period expiry). When either, or the service account, is empty, tasks are logged and not queued. |
 | `CLOUD_TASKS_LOCATION` | no | `europe-west3` | Region of the queue. |
-| `CLOUD_TASKS_SERVICE_ACCOUNT` | for background tasks | empty | Email of the service account Cloud Tasks signs its calls with. The task endpoints accept only a Google token for this account with `API_URL` as audience; with it empty they refuse every request. |
+| `CLOUD_TASKS_SERVICE_ACCOUNT` | for background tasks | empty | Email of the service account Cloud Tasks signs its calls with. The task endpoints (called by Cloud Tasks and Cloud Scheduler) accept only a Google token for this account with `API_URL` as audience; with it empty they refuse every request. |
 | `ANYMAIL_WEBHOOK_SECRET` | for webhooks | empty | `user:password` that Brevo sends as basic auth (`https://user:password@host/anymail/brevo/…`). Without it the tracking and inbound webhooks refuse every request. Secret. |
 | `API_URL` | no | `http://localhost:8000` | Public origin of this API. Used in the one-click `List-Unsubscribe` header of newsletters, which mail apps call directly. |
 | `EMAIL_DAILY_ALERT_THRESHOLD` | no | `300` | When the emails sent today (UTC) go over this number, the server logs a warning and sends one Sentry alert. 300 is Brevo's free daily limit; raise it when the Brevo plan changes. Counts only emails in the outbox, not Neon Auth's sign-in codes. |
