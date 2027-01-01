@@ -47,6 +47,7 @@ uv run python manage.py spectacular --validate --fail-on-warn > /dev/null   # Op
 | Tests | [docs/guides/testing.md](docs/guides/testing.md) |
 | Database, migrations, Neon branches | [docs/guides/database.md](docs/guides/database.md) |
 | Run locally | [docs/guides/local-development.md](docs/guides/local-development.md) |
+| Point Paystack at the backend | [docs/guides/paystack-webhook.md](docs/guides/paystack-webhook.md) |
 | Environment variables | [docs/reference/environment.md](docs/reference/environment.md) |
 | Why things are the way they are | [docs/decisions/](docs/decisions/README.md) |
 | Port progress and known ported bugs | [docs/port/status.md](docs/port/status.md) |
