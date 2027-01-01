@@ -88,3 +88,11 @@ def find_renewable_subscription(*, email: str | None, plan_code: str | None) -> 
 def find_subscription_by_payment_reference(*, reference: str) -> DonationSubscription | None:
     by_reference = Q(payments__reference=reference) | Q(donations__payment_ref=reference)
     return DonationSubscription.objects.filter(by_reference).distinct().first()
+
+
+def list_overdue_subscription_ids(*, now) -> list:
+    return list(
+        DonationSubscription.objects.filter(
+            status=DonationSubscription.Status.ATTENTION, grace_period_ends_at__lte=now
+        ).values_list("id", flat=True)
+    )

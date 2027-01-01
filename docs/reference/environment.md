@@ -1,6 +1,6 @@
 # Environment variables
 
-Read in `config/settings.py` via django-environ. Locally they come from `.env` (template: `.env.example`); on Cloud Run from one Secret Manager secret in the same `KEY=value` format, mounted as a file and named by `ENV_FILE`.
+Read in `config/settings.py` via django-environ. Locally they come from `.env` (template: `.env.example`); on Render from its environment variables, or from a secret file in the same `KEY=value` format named by `ENV_FILE`.
 
 | Variable | Required | Default | Purpose |
 |---|---|---|---|
@@ -30,17 +30,14 @@ Read in `config/settings.py` via django-environ. Locally they come from `.env` (
 | `STORAGE_ENDPOINT_URL` | for media uploads | empty | S3 endpoint of the Neon branch whose bucket takes uploads. |
 | `STORAGE_BUCKET` | no | `media` | Public-read bucket for story media, with a CORS rule that lets browsers `PUT`. |
 | `STORAGE_ACCESS_KEY_ID` / `STORAGE_SECRET_ACCESS_KEY` | for media uploads | empty | Neon storage credential with `storage:write`, per branch. When any storage value is empty, uploads fail with `integration_not_configured`. Secret. |
-| `CLOUD_TASKS_PROJECT` / `CLOUD_TASKS_QUEUE` | for background tasks | empty | Google Cloud project and Cloud Tasks queue that run delayed jobs (the subscription grace-period expiry). When either, or the service account, is empty, tasks are logged and not queued. |
-| `CLOUD_TASKS_LOCATION` | no | `europe-west3` | Region of the queue. |
-| `CLOUD_TASKS_SERVICE_ACCOUNT` | for background tasks | empty | Email of the service account Cloud Tasks signs its calls with. The task endpoints (called by Cloud Tasks and Cloud Scheduler) accept only a Google token for this account with `API_URL` as audience; with it empty they refuse every request. |
 | `ANYMAIL_WEBHOOK_SECRET` | for webhooks | empty | `user:password` that Brevo sends as basic auth (`https://user:password@host/anymail/brevo/…`). Without it the tracking and inbound webhooks refuse every request. Secret. |
 | `API_URL` | no | `http://localhost:8000` | Public origin of this API. Used in the one-click `List-Unsubscribe` header of newsletters, which mail apps call directly. |
 | `EMAIL_DAILY_ALERT_THRESHOLD` | no | `300` | When the emails sent today (UTC) go over this number, the server logs a warning and sends one Sentry alert. 300 is Brevo's free daily limit; raise it when the Brevo plan changes. Counts only emails in the outbox, not Neon Auth's sign-in codes. |
 | `SENTRY_DSN` | no | empty | DSN of the Sentry project `towncrier-server` (organization `the-towncrier`). When empty, Sentry is off and the daily email alert only logs. Never active under pytest. Errors, traces and logs are sent; reader data (user identity, request bodies, query strings, stack-frame variables, SQL values) is not. |
 | `ENVIRONMENT` | no | `development` | Environment name reported to Sentry (`development`, `staging`, `production`). `production` samples 10% of traces; anything else samples all of them. |
-| `SUPER_ADMIN_EMAIL` / `SUPER_ADMIN_PASSWORD` | for seeding | empty | Read only by `manage.py seed_super_admin`. Secret. |
+| `SUPER_ADMIN_EMAIL` / `SUPER_ADMIN_PASSWORD` | for seeding | empty | Read only by `manage.py seed_super_admin`, which the container runs on start when both are set; remove the password once the account exists. Secret. |
 | `LOG_LEVEL` | no | `INFO` | Root log level. |
-| `PORT` | no | `8000` | Port gunicorn binds to (set by Cloud Run). |
+| `PORT` | no | `8000` | Port gunicorn binds to (set by Render). |
 | `GUNICORN_WORKERS` / `GUNICORN_THREADS` / `GUNICORN_TIMEOUT` | no | `1` / `8` / `90` | Gunicorn tuning (`gunicorn.conf.py`). |
 
 When adding a variable: add it to `config/settings.py`, `.env.example` and this table in the same change.

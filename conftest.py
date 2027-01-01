@@ -5,21 +5,18 @@ import environ
 import httpx
 import jwt
 import pytest
-from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from django.core.cache import cache
 from django.db import connection
 from rest_framework.test import APIClient
 
 from apps.accounts.models import Admin
-from apps.core import authentication
+from apps.core import authentication, background
 from integrations import http
 
 NEON_AUTH_URL = "https://ep-test.neonauth.example.aws.neon.tech/neondb/auth"
 NEON_AUTH_ISSUER = "https://ep-test.neonauth.example.aws.neon.tech"
 SIGNING_KEY = Ed25519PrivateKey.generate()
-GOOGLE_SIGNING_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-TASKS_SERVICE_ACCOUNT = "tasks@towncrier.iam.gserviceaccount.com"
 READER_ID = "00000000-0000-0000-0000-000000000001"
 ADMIN_ID = "00000000-0000-0000-0000-0000000000ad"
 ADMIN_EMAIL = "editor@thetowncrier.fyi"
@@ -64,10 +61,6 @@ def integration_settings(settings):
     settings.ENVIRONMENT = "development"
     settings.PAYSTACK_TEST_SECRET_KEY = ""
     settings.PAYSTACK_LIVE_SECRET_KEY = ""
-    settings.CLOUD_TASKS_PROJECT = ""
-    settings.CLOUD_TASKS_LOCATION = "europe-west3"
-    settings.CLOUD_TASKS_QUEUE = ""
-    settings.CLOUD_TASKS_SERVICE_ACCOUNT = ""
 
 
 @pytest.fixture(autouse=True)
@@ -76,6 +69,12 @@ def block_outbound_http(monkeypatch):
         raise RuntimeError(f"Unexpected outbound HTTP request: {request.method} {request.url.host}")
 
     monkeypatch.setattr(http, "get_transport", lambda: httpx.MockTransport(refuse))
+
+
+@pytest.fixture(autouse=True)
+def inline_background(monkeypatch):
+    """A real thread has its own database connection and cannot see a test's uncommitted rows."""
+    monkeypatch.setattr(background, "run_in_background", lambda task, **kwargs: task(**kwargs))
 
 
 @pytest.fixture
@@ -120,47 +119,6 @@ def make_token():
         return jwt.encode(payload, key, algorithm="EdDSA")
 
     return _make_token
-
-
-@pytest.fixture(autouse=True)
-def google_certs(monkeypatch):
-    jwks_client = SimpleNamespace(
-        get_signing_key_from_jwt=lambda _token: SimpleNamespace(key=GOOGLE_SIGNING_KEY.public_key())
-    )
-    monkeypatch.setattr(authentication, "get_google_jwks_client", lambda: jwks_client)
-
-
-@pytest.fixture
-def cloud_tasks(settings):
-    settings.CLOUD_TASKS_PROJECT = "towncrier"
-    settings.CLOUD_TASKS_QUEUE = "background"
-    settings.CLOUD_TASKS_SERVICE_ACCOUNT = TASKS_SERVICE_ACCOUNT
-    settings.API_URL = "https://api.test"
-
-
-@pytest.fixture
-def make_task_token(settings):
-    def _make_task_token(key=GOOGLE_SIGNING_KEY, **claims):
-        now = int(time.time())
-        payload = {
-            "iss": "https://accounts.google.com",
-            "aud": settings.API_URL,
-            "email": TASKS_SERVICE_ACCOUNT,
-            "email_verified": True,
-            "iat": now,
-            "exp": now + 900,
-            **claims,
-        }
-        return jwt.encode(payload, key, algorithm="RS256")
-
-    return _make_task_token
-
-
-@pytest.fixture
-def task_client(cloud_tasks, make_task_token):
-    api_client = APIClient()
-    api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {make_task_token()}")
-    return api_client
 
 
 @pytest.fixture

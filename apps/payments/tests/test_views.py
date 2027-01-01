@@ -1,14 +1,10 @@
 import hashlib
 import hmac
 import json
-import time
 import uuid
-from datetime import timedelta
 
 import httpx
 import pytest
-from cryptography.hazmat.primitives.asymmetric import rsa
-from django.utils import timezone
 
 from apps.accounts.models import UserProfile
 from apps.payments import services
@@ -128,86 +124,6 @@ def test_admins_see_the_full_request_rows(admin_client):
 
     assert row["email"] == "a@b.co"
     assert row["payment_ref"] == "TC-9"
-
-
-TASK_URL = "/api/tasks/expire-subscription-grace/"
-
-
-@pytest.fixture
-def overdue_subscription(db):
-    return DonationSubscription.objects.create(
-        email="a@b.co",
-        amount=2000,
-        status=DonationSubscription.Status.ATTENTION,
-        grace_period_ends_at=timezone.now() - timedelta(minutes=1),
-    )
-
-
-def test_cloud_tasks_expires_an_overdue_subscription(task_client, overdue_subscription):
-    response = task_client.post(TASK_URL, {"subscription_id": str(overdue_subscription.id)}, format="json")
-
-    assert response.status_code == 204
-    overdue_subscription.refresh_from_db()
-    assert overdue_subscription.status == DonationSubscription.Status.CANCELLED
-
-
-def test_the_task_rejects_bad_input(task_client):
-    response = task_client.post(TASK_URL, {"subscription_id": "nope"}, format="json")
-
-    assert response.status_code == 400
-
-
-@pytest.mark.parametrize(
-    "claims",
-    [
-        pytest.param({"exp": int(time.time()) - 120}, id="expired"),
-        pytest.param({"aud": "https://evil.example"}, id="wrong-audience"),
-        pytest.param({"iss": "https://evil.example"}, id="wrong-issuer"),
-        pytest.param({"email": "someone@else.iam.gserviceaccount.com"}, id="other-service-account"),
-        pytest.param({"email_verified": False}, id="unverified-email"),
-    ],
-)
-def test_the_task_rejects_a_token_that_is_not_ours(
-    cloud_tasks, make_task_token, api_client, overdue_subscription, claims
-):
-    api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {make_task_token(**claims)}")
-
-    response = api_client.post(TASK_URL, {"subscription_id": str(overdue_subscription.id)}, format="json")
-
-    assert response.status_code == 401
-    overdue_subscription.refresh_from_db()
-    assert overdue_subscription.status == DonationSubscription.Status.ATTENTION
-
-
-def test_the_task_rejects_a_forged_signature(cloud_tasks, make_task_token, api_client, overdue_subscription):
-    forged = make_task_token(key=rsa.generate_private_key(public_exponent=65537, key_size=2048))
-    api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {forged}")
-
-    assert (
-        api_client.post(TASK_URL, {"subscription_id": str(overdue_subscription.id)}, format="json").status_code == 401
-    )
-
-
-def test_the_task_rejects_callers_without_a_token(api_client, overdue_subscription):
-    assert (
-        api_client.post(TASK_URL, {"subscription_id": str(overdue_subscription.id)}, format="json").status_code == 401
-    )
-
-
-def test_the_task_rejects_every_token_until_the_service_account_is_configured(
-    make_task_token, api_client, overdue_subscription
-):
-    api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {make_task_token()}")
-
-    assert (
-        api_client.post(TASK_URL, {"subscription_id": str(overdue_subscription.id)}, format="json").status_code == 401
-    )
-
-
-def test_an_admin_cannot_call_the_task(admin_client, overdue_subscription):
-    assert (
-        admin_client.post(TASK_URL, {"subscription_id": str(overdue_subscription.id)}, format="json").status_code == 401
-    )
 
 
 def test_the_price_list_comes_from_the_server(api_client):
@@ -642,15 +558,8 @@ def test_a_renewal_charge_for_an_unknown_plan_is_skipped(api_client, active):
     assert Donation.objects.count() == 1
 
 
-@pytest.fixture
-def queued_tasks(monkeypatch, cloud_tasks):
-    tasks = []
-    monkeypatch.setattr(services.cloud_tasks, "enqueue_http_task", lambda **kwargs: tasks.append(kwargs))
-    return tasks
-
-
 def test_a_failed_charge_starts_the_grace_period_once_and_tells_the_donor(
-    api_client, active, queued_tasks, sent_emails, django_capture_on_commit_callbacks
+    api_client, active, sent_emails, django_capture_on_commit_callbacks
 ):
     sent_before = len(sent_emails())
 
@@ -661,13 +570,12 @@ def test_a_failed_charge_starts_the_grace_period_once_and_tells_the_donor(
     active.refresh_from_db()
     assert active.status == DonationSubscription.Status.ATTENTION
     assert active.grace_period_ends_at is not None
-    assert len(queued_tasks) == 1
     [email] = sent_emails()[sent_before:]
     assert email["to"] == ["a@b.co"]
     assert "cancel-monthly?token=" in email["html"]
 
 
-def test_a_charge_that_succeeds_during_grace_ends_it(api_client, active, queued_tasks):
+def test_a_charge_that_succeeds_during_grace_ends_it(api_client, active):
     post_webhook(api_client, notice("invoice.payment_failed"))
 
     post_webhook(api_client, renewal_charge(paid_at="2026-12-12T10:00:00.000Z"))

@@ -20,6 +20,7 @@ from django.utils import timezone
 from apps.accounts import selectors as accounts_selectors
 from apps.accounts import services as accounts_services
 from apps.accounts.exceptions import InsufficientTokensError
+from apps.core import background
 from apps.messaging import services as messaging
 from apps.stories import constants, prompts, selectors
 from apps.stories.exceptions import (
@@ -30,7 +31,7 @@ from apps.stories.exceptions import (
 )
 from apps.stories.models import StoryGeneration, StoryUnlock, UserStory, is_editorial
 from apps.stories.serializers import GeneratedStorySerializer
-from integrations import cloud_tasks, europeana, gemini, groq, neon_storage, openverse, unsplash, wikipedia
+from integrations import europeana, gemini, groq, neon_storage, openverse, unsplash, wikipedia
 from integrations.exceptions import IntegrationError, IntegrationNotConfiguredError
 
 logger = logging.getLogger(__name__)
@@ -53,7 +54,6 @@ SYNTHESIS_TEMPERATURE = 0.65
 
 URL_SAFE_CHARACTERS = "!~*'()"
 
-STORY_JOB_TASK_PATH = "/api/tasks/run-story-generation/"
 STORY_JOB_STALE_AFTER = timedelta(minutes=10)
 STORY_JOB_FAILED_REASON = "Something went wrong while we were writing it."
 STORY_JOB_REJECTED_REASON = "We couldn't make a story from that topic. Try a real event, person or place from history."
@@ -357,7 +357,7 @@ def start_story_generation(
     except IntegrityError as exc:
         raise StoryGenerationInProgressError from exc
     generation_id = generation.id
-    transaction.on_commit(lambda: _queue_story_generation(generation_id=generation_id))
+    transaction.on_commit(lambda: background.run_in_background(run_story_generation, generation_id=generation_id))
     return generation
 
 
@@ -409,20 +409,6 @@ def fail_stale_story_generations() -> int:
             generation=generation, status=StoryGeneration.Status.FAILED, reason=STORY_JOB_FAILED_REASON
         )
     return len(generation_ids)
-
-
-def _queue_story_generation(*, generation_id) -> None:
-    if not cloud_tasks.is_configured():
-        logger.info("Cloud Tasks is not configured; story job %s waits for run_story_generations", generation_id)
-        return
-    try:
-        cloud_tasks.enqueue_http_task(
-            path=STORY_JOB_TASK_PATH,
-            payload={"generation_id": str(generation_id)},
-            name=f"story-generation-{generation_id}",
-        )
-    except IntegrationError:
-        logger.exception("Could not queue story job %s; run_story_generations will pick it up", generation_id)
 
 
 def _end_story_generation(*, generation: StoryGeneration, status: str, reason: str, suggestions=()) -> None:

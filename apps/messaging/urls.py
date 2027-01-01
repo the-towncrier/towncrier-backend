@@ -7,13 +7,11 @@ from apps.messaging.views import (
     InboxMessageListView,
     OutboxEmailDetailView,
     OutboxEmailListView,
-    SendQueuedEmailsTaskView,
 )
 
 app_name = "messaging"
 
 urlpatterns = [
-    path("tasks/send-queued-emails/", SendQueuedEmailsTaskView.as_view(), name="send-queued-emails"),
     path("emails/", EmailSendView.as_view(), name="email-send"),
     path("broadcasts/", BroadcastListView.as_view(), name="broadcast-list"),
     path("inbox/", InboxMessageListView.as_view(), name="inbox-list"),

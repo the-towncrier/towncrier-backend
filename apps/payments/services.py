@@ -19,7 +19,6 @@ from apps.messaging import services as messaging
 from apps.payments import selectors
 from apps.payments.constants import (
     CURRENCY,
-    EXPIRE_GRACE_TASK_PATH,
     GRACE_PERIOD,
     SUBSCRIPTION_CANCEL_SALT,
     TOKEN_PACKS,
@@ -34,7 +33,7 @@ from apps.payments.models import (
     PaystackEvent,
     StoryRequest,
 )
-from integrations import cloud_tasks, paystack
+from integrations import paystack
 from integrations.exceptions import IntegrationError, IntegrationNotConfiguredError
 
 logger = logging.getLogger(__name__)
@@ -118,36 +117,15 @@ def apply_subscription_event(
 
 
 def start_grace_period(*, subscription: DonationSubscription, occurrence_at: datetime) -> bool:
-    """A charge failed. The first failure starts the grace period and queues its expiry; later ones keep it."""
+    """A charge failed. The first failure starts the grace period; later ones keep its deadline."""
     was_in_grace = subscription.status == DonationSubscription.Status.ATTENTION
     changes = {} if was_in_grace else {"grace_period_ends_at": occurrence_at + GRACE_PERIOD}
-    applied = apply_subscription_event(
+    return apply_subscription_event(
         subscription=subscription,
         target_status=DonationSubscription.Status.ATTENTION,
         occurrence_at=occurrence_at,
         **changes,
     )
-    if applied and not was_in_grace:
-        subscription_id, grace_ends_at = subscription.id, subscription.grace_period_ends_at
-        transaction.on_commit(lambda: _queue_grace_expiry(subscription_id=subscription_id, grace_ends_at=grace_ends_at))
-    return applied
-
-
-def _queue_grace_expiry(*, subscription_id, grace_ends_at: datetime) -> None:
-    if not cloud_tasks.is_configured():
-        logger.warning(
-            "Cloud Tasks is not configured; subscription %s will not expire after its grace period", subscription_id
-        )
-        return
-    try:
-        cloud_tasks.enqueue_http_task(
-            path=EXPIRE_GRACE_TASK_PATH,
-            payload={"subscription_id": str(subscription_id)},
-            name=f"expire-grace-{subscription_id}-{int(grace_ends_at.timestamp())}",
-            schedule_time=grace_ends_at,
-        )
-    except IntegrationError:
-        logger.exception("Could not queue the grace-period expiry of subscription %s", subscription_id)
 
 
 def _grace_is_over(subscription: DonationSubscription, now: datetime) -> bool:
@@ -158,8 +136,18 @@ def _grace_is_over(subscription: DonationSubscription, now: datetime) -> bool:
     )
 
 
+def expire_overdue_subscriptions() -> int:
+    expired = 0
+    for subscription_id in selectors.list_overdue_subscription_ids(now=timezone.now()):
+        try:
+            expired += expire_subscription_grace(subscription_id=subscription_id)
+        except IntegrationError:
+            logger.exception("Could not end subscription %s; the next clean-up retries it", subscription_id)
+    return expired
+
+
 def expire_subscription_grace(*, subscription_id) -> bool:
-    """The Cloud Task at the end of a grace period. Safe to run twice; a Paystack failure raises so the task retries."""
+    """Cancel a subscription whose grace period ended. Safe to run twice."""
     now = timezone.now()
     subscription = selectors.get_donation_subscription(subscription_id=subscription_id)
     if not _grace_is_over(subscription, now):

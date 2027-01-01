@@ -4,8 +4,6 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.permissions import IsAdmin
-from apps.core.authentication import CloudTasksAuthentication
-from apps.core.permissions import IsCloudTask
 from apps.messaging import selectors, services
 from apps.messaging.serializers import (
     BroadcastInputSerializer,
@@ -16,16 +14,6 @@ from apps.messaging.serializers import (
     InboxMessageUpdateInputSerializer,
     OutboxEmailOutputSerializer,
 )
-
-
-class SendQueuedEmailsTaskView(APIView):
-    authentication_classes = (CloudTasksAuthentication,)
-    permission_classes = (IsCloudTask,)
-
-    @extend_schema(exclude=True)
-    def post(self, request):
-        services.send_queued_emails(limit=services.SCHEDULED_SEND_LIMIT)
-        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class EmailSendView(APIView):

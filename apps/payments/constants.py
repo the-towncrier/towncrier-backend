@@ -4,7 +4,6 @@ from datetime import timedelta
 from django.db import models
 
 GRACE_PERIOD = timedelta(days=4)
-EXPIRE_GRACE_TASK_PATH = "/api/tasks/expire-subscription-grace/"
 CURRENCY = "NGN"
 SUBSCRIPTION_CANCEL_SALT = "donation-subscription-cancel"
 MIN_DONATION = 500

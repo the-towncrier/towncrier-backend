@@ -7,3 +7,10 @@ threads = int(os.environ.get("GUNICORN_THREADS", "8"))
 timeout = int(os.environ.get("GUNICORN_TIMEOUT", "90"))
 accesslog = "-"
 errorlog = "-"
+
+
+def post_worker_init(worker):
+    # Imported here: Django is only set up once the worker has loaded the app.
+    from apps.core.sweeper import start_sweeper
+
+    start_sweeper()

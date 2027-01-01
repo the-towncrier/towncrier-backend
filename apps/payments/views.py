@@ -7,8 +7,6 @@ from rest_framework.views import APIView
 
 from apps.accounts import selectors as accounts_selectors
 from apps.accounts.permissions import IsAdmin
-from apps.core.authentication import CloudTasksAuthentication
-from apps.core.permissions import IsCloudTask
 from apps.payments import selectors, services
 from apps.payments.serializers import (
     BillingActionInputSerializer,
@@ -24,7 +22,6 @@ from apps.payments.serializers import (
     PublicStoryRequestOutputSerializer,
     StoryRequestOutputSerializer,
     StoryRequestStatusInputSerializer,
-    SubscriptionTaskInputSerializer,
 )
 
 
@@ -80,18 +77,6 @@ class BillingActionView(APIView):
         serializer.is_valid(raise_exception=True)
         result = services.process_billing_action(**serializer.validated_data)
         return Response(BillingActionOutputSerializer(result).data)
-
-
-class ExpireSubscriptionGraceView(APIView):
-    authentication_classes = (CloudTasksAuthentication,)
-    permission_classes = (IsCloudTask,)
-
-    @extend_schema(exclude=True)
-    def post(self, request):
-        serializer = SubscriptionTaskInputSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        services.expire_subscription_grace(**serializer.validated_data)
-        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class PriceListView(APIView):

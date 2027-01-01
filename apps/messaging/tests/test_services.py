@@ -352,3 +352,12 @@ def test_the_welcome_email_states_the_real_starting_tokens(sent_emails):
     services.send_welcome_email(email="a@b.co", name="Ada")
 
     assert f"Your first {STARTING_TOKENS} tokens are on us." in sent_emails()[0]["text"]
+
+
+def test_a_broadcast_starts_sending_in_the_background(db, mailoutbox, django_capture_on_commit_callbacks):
+    count = services.QUEUE_BATCH_SIZE + 1
+
+    with django_capture_on_commit_callbacks(execute=True):
+        services.queue_broadcast(subject="News", html="<p>Hi</p>", recipients=[f"r{i}@b.co" for i in range(count)])
+
+    assert len(mailoutbox) == count

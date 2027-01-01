@@ -55,10 +55,6 @@ class BillingActionOutputSerializer(serializers.Serializer):
     data = serializers.JSONField(required=False)
 
 
-class SubscriptionTaskInputSerializer(serializers.Serializer):
-    subscription_id = serializers.UUIDField()
-
-
 class TokenPackPriceSerializer(serializers.Serializer):
     id = serializers.ChoiceField(choices=TokenPack.choices)
     label = serializers.CharField()

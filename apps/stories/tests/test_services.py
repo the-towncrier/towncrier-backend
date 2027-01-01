@@ -432,9 +432,8 @@ def run(generation: StoryGeneration) -> StoryGeneration:
     return generation
 
 
-def test_starting_a_story_job_takes_one_token(reader_profile, django_capture_on_commit_callbacks):
-    with django_capture_on_commit_callbacks(execute=True):
-        generation = queued_job(era="1970s", tone="solemn", region="Global")
+def test_starting_a_story_job_takes_one_token(reader_profile):
+    generation = queued_job(era="1970s", tone="solemn", region="Global")
 
     reader_profile.refresh_from_db()
     assert reader_profile.token_balance == 1
@@ -480,22 +479,16 @@ def test_readers_cannot_start_editorial_jobs(reader_profile):
         queued_job(editorial=True)
 
 
-def test_a_job_is_queued_on_cloud_tasks_when_configured(
-    reader_profile, cloud_tasks, monkeypatch, django_capture_on_commit_callbacks
+def test_a_new_job_starts_in_the_background_once_it_is_saved(
+    reader_profile, monkeypatch, django_capture_on_commit_callbacks
 ):
-    queued = []
-    monkeypatch.setattr(services.cloud_tasks, "enqueue_http_task", lambda **task: queued.append(task))
+    runs = []
+    monkeypatch.setattr(services, "run_story_generation", lambda **kwargs: runs.append(kwargs))
 
     with django_capture_on_commit_callbacks(execute=True):
         generation = queued_job()
 
-    assert queued == [
-        {
-            "path": "/api/tasks/run-story-generation/",
-            "payload": {"generation_id": str(generation.id)},
-            "name": f"story-generation-{generation.id}",
-        }
-    ]
+    assert runs == [{"generation_id": generation.id}]
 
 
 def test_a_finished_job_saves_a_draft_story_from_real_material(reader_profile, research, gemini_calls, sent_emails):
